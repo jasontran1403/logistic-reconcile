@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+/* Bat che do toi bang class .dark tren <html> */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---- Bien mau theo vai tro (doi gia tri khi .dark) ---- */
+:root {
+  --bg: #F1F6F4;            /* Arctic Powder */
+  --surface: #FFFFFF;       /* White */
+  --surface-2: #D9E8E2;     /* Mystic Mint */
+  --primary: #114C5A;       /* Nocturnal Expedition */
+  --primary-hover: #172B36; /* Oceanic Noir */
+  --on-primary: #FFFFFF;
+  --accent: #FFC801;        /* Forsythia */
+  --accent-2: #FF9932;      /* Deep Saffron */
+  --text: #172B36;          /* Oceanic Noir */
+  --text-2: #114C5A;        /* Nocturnal Expedition */
+  --border: #D9E8E2;        /* Mystic Mint */
+  --ring: #114C5A;
+}
+
+.dark {
+  --bg: #172B36;            /* Oceanic Noir */
+  --surface: #114C5A;       /* Nocturnal Expedition */
+  --surface-2: #1B3A45;
+  --primary: #D9E8E2;       /* Mystic Mint */
+  --primary-hover: #F1F6F4; /* Arctic Powder */
+  --on-primary: #172B36;
+  --accent: #FFC801;
+  --accent-2: #FF9932;
+  --text: #F1F6F4;          /* Arctic Powder */
+  --text-2: #D9E8E2;        /* Mystic Mint */
+  --border: #114C5A;
+  --ring: #D9E8E2;
+}
+
+/* ---- Dua bien vao he thong token cua Tailwind ----
+   => sinh ra cac tien ich: bg-bg, bg-surface, text-text, border-border, ... */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+}
+
+html, body, #root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+/* Thanh cuon gon gang */
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-2) 35%, transparent);
+  border-radius: 999px;
+}
+*::-webkit-scrollbar-track { background: transparent; }
+
+/* Animation dung chung */
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+.animate-fade-in { animation: fade-in 0.25s ease both; }
+
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent,
+    color-mix(in srgb, var(--surface) 60%, transparent), transparent);
+  animation: shimmer 1.4s infinite;
+}

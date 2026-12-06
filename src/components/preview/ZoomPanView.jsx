@@ -1,0 +1,102 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
+
+/**
+ * Boc noi dung DOM: cuon chuot = zoom, giu chuot keo = pan.
+ * fitOnLoad: tu thu vua be ngang khi load (va khi fitKey doi).
+ */
+export default function ZoomPanView({ children, className = '', fitOnLoad = false, fitKey }) {
+  const wrapRef = useRef(null);
+  const contentRef = useRef(null);
+  const pan = useRef({ active: false, sx: 0, sy: 0, ox: 0, oy: 0 });
+  const interacted = useRef(false);
+  const [t, setT] = useState({ scale: 1, x: 0, y: 0 });
+  const [grabbing, setGrabbing] = useState(false);
+
+  const clamp = (s) => Math.min(8, Math.max(0.1, s));
+
+  const doFit = useCallback(() => {
+    const wrap = wrapRef.current, content = contentRef.current;
+    if (!wrap || !content) return;
+    const cw = content.offsetWidth, ch = content.offsetHeight;
+    if (!cw || !ch) return;
+    const scale = Math.min(1, (wrap.clientWidth - 8) / cw);
+    setT({ scale: scale > 0 ? scale : 1, x: 0, y: 0 });
+  }, []);
+
+  // Fit lai khi doi file/xoay (fitKey)
+  useEffect(() => {
+    if (!fitOnLoad) return;
+    interacted.current = false;
+    const id = requestAnimationFrame(() => doFit());
+    return () => cancelAnimationFrame(id);
+  }, [fitKey, fitOnLoad, doFit]);
+
+  // Noi dung doi kich thuoc (canvas duoc them vao dan) -> fit lai neu chua tuong tac
+  useEffect(() => {
+    if (!fitOnLoad) return;
+    const content = contentRef.current;
+    if (!content) return;
+    const ro = new ResizeObserver(() => { if (!interacted.current) doFit(); });
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, [fitOnLoad, doFit, fitKey]);
+
+  const onWheel = useCallback((e) => {
+    e.preventDefault();
+    interacted.current = true;
+    const rect = wrapRef.current.getBoundingClientRect();
+    const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
+    setT((p) => {
+      const ns = clamp(p.scale * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
+      const k = ns / p.scale;
+      return { scale: ns, x: cx - (cx - p.x) * k, y: cy - (cy - p.y) * k };
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [onWheel]);
+
+  const onPointerDown = (e) => {
+    interacted.current = true;
+    pan.current = { active: true, sx: e.clientX, sy: e.clientY, ox: t.x, oy: t.y };
+    setGrabbing(true);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* */ }
+  };
+  const onPointerMove = (e) => {
+    if (!pan.current.active) return;
+    setT((p) => ({ ...p, x: pan.current.ox + (e.clientX - pan.current.sx), y: pan.current.oy + (e.clientY - pan.current.sy) }));
+  };
+  const endPan = () => { pan.current.active = false; setGrabbing(false); };
+
+  const zoom = (f) => { interacted.current = true; setT((p) => ({ ...p, scale: clamp(p.scale * f) })); };
+  const reset = () => { if (fitOnLoad) { interacted.current = false; doFit(); } else setT({ scale: 1, x: 0, y: 0 }); };
+
+  return (
+    <div
+      ref={wrapRef}
+      className={`relative overflow-hidden select-none ${grabbing ? 'cursor-grabbing' : 'cursor-grab'} ${className}`}
+      style={{ touchAction: 'none' }}
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPan} onPointerLeave={endPan}
+    >
+      <div ref={contentRef}
+        style={{ transform: `translate(${t.x}px, ${t.y}px) scale(${t.scale})`, transformOrigin: '0 0', display: 'inline-block', willChange: 'transform' }}>
+        {children}
+      </div>
+
+      <div onPointerDown={(e) => e.stopPropagation()}
+        className="absolute bottom-3 right-3 flex flex-col gap-1 p-1 rounded-xl bg-surface/90 backdrop-blur border border-border shadow">
+        <button onClick={() => zoom(1.2)} className="p-1.5 rounded-lg hover:bg-surface-2 text-text-2" title="Phóng to"><ZoomIn size={16} /></button>
+        <button onClick={() => zoom(1 / 1.2)} className="p-1.5 rounded-lg hover:bg-surface-2 text-text-2" title="Thu nhỏ"><ZoomOut size={16} /></button>
+        <button onClick={reset} className="p-1.5 rounded-lg hover:bg-surface-2 text-text-2" title="Vừa khung"><Maximize2 size={16} /></button>
+      </div>
+      <div className="absolute bottom-3 left-3 text-xs px-2 py-1 rounded-lg bg-surface/90 border border-border text-text-2 pointer-events-none">
+        {Math.round(t.scale * 100)}%
+      </div>
+    </div>
+  );
+}
