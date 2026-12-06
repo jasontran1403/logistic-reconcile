@@ -8,7 +8,7 @@
 //
 // >>> Neu cau truc thuc te khac, chi can sua 3 regex duoi day. <<<
 
-import { isJunk, isSystemFile, classify } from './classify';
+import { isSystemFile, classify } from './classify';
 
 const MONTH = /^\d{2}\.\d{4}$/;          // MM.yyyy   (vd 12.2026)
 const DAY = /^\d{2}\.\d{2}$/;            // dd.MM     (vd 04.12)
@@ -40,10 +40,7 @@ export function buildPlan(flow, entries) {
     // Bo qua file he thong (.DS_Store, ._xxx, Thumbs.db...) - khong tinh la loi
     if (isSystemFile(fileName)) continue;
 
-    if (isJunk(fileName)) {
-      skipped.push(fileName);
-      continue;
-    }
+    // KHONG loc file rac o upload nua - upload het, file rac/JUNK se duoc bo qua o buoc DOI CHIEU.
 
     const parts = path.split('/').filter(Boolean);
     const dirs = parts.slice(0, -1); // bo ten file
@@ -128,7 +125,7 @@ export function buildPlanForFolder(flow, entries, folderId) {
   for (const { file } of entries) {
     const fileName = file.name;
     if (isSystemFile(fileName)) continue;
-    if (isJunk(fileName)) { skipped.push(fileName); continue; }
+    // KHONG loc file rac o upload (loc o buoc doi chieu)
     items.push({
       clientId: nextId(),
       file,
