@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Database, FolderCog, Search, Loader2, Boxes, Cpu, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Database, FolderCog, Search, Loader2, Boxes, Cpu, CheckCircle2, AlertTriangle, ChevronRight, ChevronDown, CalendarDays } from 'lucide-react';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import ProgressBar from '../ui/ProgressBar';
@@ -17,6 +17,30 @@ function flattenLots(nodes, acc = []) {
   return acc;
 }
 
+// Gom lo theo NGAY (Thang MM.yyyy -> Ngay dd.MM) -> header ngay/thang/nam + list job ben trong.
+function buildDateGroups(months) {
+  const groups = [];
+  for (const m of months || []) {              // MONTH: MM.yyyy
+    const [MM, yyyy] = String(m.name || '').split('.');
+    for (const d of m.children || []) {         // DAY: dd.MM
+      const lots = flattenLots(d.children || []);
+      if (!lots.length) continue;
+      const dd = String(d.name || '').split('.')[0] || '';
+      groups.push({
+        key: `${m.name}/${d.name}`,
+        label: `${dd}/${MM || '??'}/${yyyy || '????'}`,
+        sort: `${yyyy || ''}${MM || ''}${dd}`,
+        lots,
+      });
+    }
+    // Lo nam truc tiep trong thang (neu co) -> gom theo thang
+    const direct = (m.children || []).filter((n) => n.level === 'LOT');
+    if (direct.length) groups.push({ key: `${m.name}`, label: `${MM}/${yyyy}`, sort: `${yyyy || ''}${MM || ''}99`, lots: direct });
+  }
+  groups.sort((a, b) => b.sort.localeCompare(a.sort)); // moi nhat truoc
+  return groups;
+}
+
 const PHASE_LABEL = {
   POI: 'Đang đọc xlsx / docx…',
   AI: 'Đang xử lý PDF bằng AI (Batch)…',
@@ -27,10 +51,11 @@ const PHASE_LABEL = {
 
 export default function ProcessModal({ open, onClose, flow }) {
   const [mode, setMode] = useState('all');
-  const [lots, setLots] = useState([]);
+  const [tree, setTree] = useState([]);           // cac node Thang (MM.yyyy)
   const [loadingLots, setLoadingLots] = useState(false);
   const [checked, setChecked] = useState(() => new Set());
   const [q, setQ] = useState('');
+  const [expanded, setExpanded] = useState(() => new Set()); // key ngay dang mo
 
   const status = useProcessStore((s) => s.status);
   const start = useProcessStore((s) => s.start);
@@ -53,19 +78,40 @@ export default function ProcessModal({ open, onClose, flow }) {
   };
 
   useEffect(() => {
-    if (open && mode === 'selected' && lots.length === 0) {
+    if (open && mode === 'selected' && tree.length === 0) {
       setLoadingLots(true);
-      api.tree(flow)
-        .then((tree) => setLots(flattenLots(tree)))
+      // Lay ca 2 luong de chon (gom theo ngay, moi nhat truoc)
+      Promise.all([api.tree('IMPORT'), api.tree('EXPORT')])
+        .then(([imp, exp]) => {
+          const merged = [...(imp || []), ...(exp || [])];
+          setTree(merged);
+          // Mo san nhom moi nhat cho de thao tac
+          const g = buildDateGroups(merged);
+          if (g[0]) setExpanded(new Set([g[0].key]));
+        })
         .catch((e) => toast.error(e.message))
         .finally(() => setLoadingLots(false));
     }
-  }, [open, mode, flow, lots.length]);
+  }, [open, mode, tree.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const filteredLots = useMemo(
-    () => lots.filter((l) => l.name.toLowerCase().includes(q.toLowerCase())),
-    [lots, q]
-  );
+  const groups = useMemo(() => buildDateGroups(tree), [tree]);
+  const filteredGroups = useMemo(() => {
+    const ql = q.trim().toLowerCase();
+    if (!ql) return groups;
+    return groups
+      .map((g) => ({ ...g, lots: g.lots.filter((l) => l.name.toLowerCase().includes(ql)) }))
+      .filter((g) => g.lots.length);
+  }, [groups, q]);
+  const filteredLots = useMemo(() => filteredGroups.flatMap((g) => g.lots), [filteredGroups]);
+
+  const toggleGroup = (key) => setExpanded((prev) => {
+    const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n;
+  });
+  const setGroupChecked = (g, on) => setChecked((prev) => {
+    const n = new Set(prev);
+    g.lots.forEach((l) => (on ? n.add(l.id) : n.delete(l.id)));
+    return n;
+  });
 
   const toggle = (id) => setChecked((prev) => {
     const n = new Set(prev);
@@ -83,7 +129,7 @@ export default function ProcessModal({ open, onClose, flow }) {
   return (
     <Modal open={open} onClose={handleClose}
       title="Xử lý thành data để đối chiếu" subtitle="Trích xuất dữ liệu từ các file trong folder lô"
-      icon={<Database size={18} />} size="lg"
+      icon={<Database size={18} />} size="xl"
       footer={running ? (
         <div className="flex items-center justify-between">
           <span className="text-sm text-text-2">Đang chạy nền — có thể đóng, tiến trình vẫn tiếp tục.</span>
@@ -160,18 +206,42 @@ export default function ProcessModal({ open, onClose, flow }) {
                 <span>Đã chọn {checked.size}</span>
                 <button className="hover:underline" onClick={() => setChecked(new Set(filteredLots.map((l) => l.id)))}>Chọn tất cả (đang lọc)</button>
               </div>
-              <div className="max-h-60 overflow-y-auto rounded-lg">
+              <div className="max-h-[48vh] overflow-y-auto rounded-lg divide-y divide-border/50">
                 {loadingLots ? (
                   <div className="flex items-center gap-2 text-text-2 text-sm p-3"><Loader2 size={15} className="animate-spin" /> Đang tải…</div>
-                ) : filteredLots.length === 0 ? (
+                ) : filteredGroups.length === 0 ? (
                   <p className="text-sm text-text-2 p-3">Không có folder lô.</p>
-                ) : filteredLots.map((l) => (
-                  <label key={l.id} className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-2 cursor-pointer">
-                    <input type="checkbox" checked={checked.has(l.id)} onChange={() => toggle(l.id)} className="accent-[#FFC801]" />
-                    <Boxes size={14} className="text-primary shrink-0" />
-                    <span className="text-sm text-text truncate">{l.name}</span>
-                  </label>
-                ))}
+                ) : filteredGroups.map((g) => {
+                  const isOpen = !!q.trim() || expanded.has(g.key);
+                  const selCount = g.lots.filter((l) => checked.has(l.id)).length;
+                  const all = selCount === g.lots.length && g.lots.length > 0;
+                  return (
+                    <div key={g.key}>
+                      {/* Header ngay/thang/nam - collapse/expand */}
+                      <div className="flex items-center gap-2 px-2 py-2 bg-surface-2/40 sticky top-0">
+                        <button onClick={() => toggleGroup(g.key)} className="text-text-2 hover:text-text">
+                          {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                        </button>
+                        <input type="checkbox" checked={all}
+                          ref={(el) => { if (el) el.indeterminate = selCount > 0 && !all; }}
+                          onChange={(e) => setGroupChecked(g, e.target.checked)} className="accent-[#FFC801]" />
+                        <button onClick={() => toggleGroup(g.key)}
+                          className="flex items-center gap-1.5 text-sm font-medium text-text flex-1 text-left">
+                          <CalendarDays size={14} className="text-primary" /> {g.label}
+                          <span className="text-xs text-text-2 font-normal">· {g.lots.length} lô{selCount > 0 ? ` · chọn ${selCount}` : ''}</span>
+                        </button>
+                      </div>
+                      {/* List job trong ngay */}
+                      {isOpen && g.lots.map((l) => (
+                        <label key={l.id} className="flex items-center gap-2 pl-9 pr-2 py-1.5 hover:bg-surface-2 cursor-pointer">
+                          <input type="checkbox" checked={checked.has(l.id)} onChange={() => toggle(l.id)} className="accent-[#FFC801]" />
+                          <Boxes size={14} className="text-primary shrink-0" />
+                          <span className="text-sm text-text truncate">{l.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                  );
+                })}
               </div>
             </motion.div>
           )}
