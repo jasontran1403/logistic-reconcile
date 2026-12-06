@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  RefreshCw, PanelLeftClose, PanelLeft, Folder, FolderPlus, Upload,
+  RefreshCw, PanelLeftClose, PanelLeft, Folder, FolderPlus, FolderX, Upload,
   Loader2, FolderTree as FolderTreeIcon, Database, GitCompareArrows, Trash2, CheckCircle2, Search, X, Users,
 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -213,6 +213,26 @@ export default function BrowsePage() {
     },
   });
 
+  // Xoa HAN thu muc (thang/ngay/lo) + file + data. Khong cho xoa goc.
+  const askDeleteFolder = (folder) => setConfirm({
+    title: 'Xóa thư mục',
+    confirmLabel: 'Xóa thư mục',
+    message: `Xóa hẳn thư mục “${folder.name}” cùng toàn bộ thư mục con, file và dữ liệu đã xử lý bên trong? Không thể hoàn tác.`,
+    onYes: async () => {
+      await api.deleteFolder(folder.id);
+      toast.success('Đã xóa thư mục');
+      setSelected(null);
+      loadTree();
+    },
+  });
+
+  // Root (Nhap-khau/Xuat-khau) cua 1 node -> de tao Thang dung luong
+  const rootOf = (node) => {
+    if (!node) return treeNodes[0];
+    if (node.level === 'FLOW_ROOT') return node;
+    return treeNodes.find((r) => node.relativePath?.startsWith(r.relativePath + '/')) || treeNodes[0];
+  };
+
   // Xoa HAN file: DB + data xu ly + file tren o dia
   const askDeleteFile = (file) => setConfirm({
     title: 'Xóa file',
@@ -288,8 +308,14 @@ export default function BrowsePage() {
               title={selected ? `Xóa data đã xử lý trong ${selected.name}` : 'Chọn thư mục để xóa data'}>
               <Trash2 size={15} /> Xóa data
             </Button>
-            <Button variant="outline" size="sm" onClick={() => headerParent && openCreate(headerParent)} disabled={!headerParent}>
-              <FolderPlus size={15} /> Tạo thư mục
+            <Button variant="outline" size="sm" onClick={() => selected && askDeleteFolder(selected)}
+              disabled={!selected || selected.level === 'FLOW_ROOT'}
+              title={selected ? `Xóa thư mục ${selected.name}` : 'Chọn thư mục để xóa'}>
+              <FolderX size={15} /> Xóa thư mục
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => openCreate(rootOf(selected))} disabled={treeNodes.length === 0}
+              title="Tạo thư mục Tháng (MM.yyyy)">
+              <FolderPlus size={15} /> Tạo tháng
             </Button>
           </>
         )}

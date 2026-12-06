@@ -71,6 +71,7 @@ export const api = {
   folderChildren: (flow, parentId) =>
     req(`${BASE}/folders/children?flow=${flow}${parentId != null ? `&parentId=${parentId}` : ''}`),
   createFolder: (flow, parentId, name) => post(`${BASE}/folders`, { flow, parentId, name }),
+  deleteFolder: (id) => req(`${BASE}/folders/${id}`, { method: 'DELETE' }),
 
   // ---- Upload ----
   uploadInit: (flow, files) => post(`${BASE}/uploads/init`, { flow, files }),
@@ -95,6 +96,9 @@ export const api = {
   // Excel/Word -> PDF (convert bang LibreOffice o backend) de preview giong Excel
   filePdfUrl: (relativePath) =>
     withTok(`${BASE}/browse/file-pdf?path=${encodeURIComponent(relativePath)}`),
+  // Anh render tung trang (fallback khi pdf.js trang trang)
+  filePageImageUrl: (relativePath, page) =>
+    withTok(`${BASE}/browse/file-page-image?path=${encodeURIComponent(relativePath)}&page=${page}`),
 
   // ---- Declaration ----
   declarations: (flow, q = '') =>

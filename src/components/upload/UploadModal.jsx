@@ -17,11 +17,12 @@ import { toast } from '../../store/toastStore';
  */
 export default function UploadModal({ open, onClose, flow }) {
   const [entries, setEntries] = useState([]);
+  const [selFlow, setSelFlow] = useState(flow || 'IMPORT'); // user chon NK/XK trong modal
   const start = useUploadStore((s) => s.start);
 
-  useEffect(() => { if (!open) setEntries([]); }, [open]);
+  useEffect(() => { if (!open) setEntries([]); else setSelFlow(flow || 'IMPORT'); }, [open, flow]);
 
-  const plan = useMemo(() => (entries.length ? buildPlan(flow, entries) : null), [entries, flow]);
+  const plan = useMemo(() => (entries.length ? buildPlan(selFlow, entries) : null), [entries, selFlow]);
   const canStart = plan && plan.items.length > 0 && (plan.errors?.length ?? 0) === 0;
 
   const handleStart = () => {
@@ -30,7 +31,7 @@ export default function UploadModal({ open, onClose, flow }) {
       toast.error('Đang có phiên upload khác. Hãy đợi hoặc hủy trong bảng tiến trình.');
       return;
     }
-    start(flow, plan.items);
+    start(selFlow, plan.items);
     onClose();
   };
 
@@ -38,7 +39,7 @@ export default function UploadModal({ open, onClose, flow }) {
     <Modal
       open={open} onClose={onClose}
       title="Upload hồ sơ theo thư mục"
-      subtitle={`Kéo/chọn folder ${flow === 'IMPORT' ? 'Nhập-khẩu' : 'Xuất-khẩu'} (hoặc folder con) — tự tạo cấu trúc còn thiếu`}
+      subtitle="Chọn luồng rồi thả folder ngày (dd.MM) hoặc folder chứa nhiều ngày — tự tạo tháng còn thiếu"
       icon={<FolderUp size={18} />}
       size="lg"
       footer={
@@ -64,6 +65,19 @@ export default function UploadModal({ open, onClose, flow }) {
       }
     >
       <div className="space-y-4">
+        {/* Chon luong dua file vao */}
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-text-2">Đưa vào:</span>
+          {[['IMPORT', 'Nhập khẩu'], ['EXPORT', 'Xuất khẩu']].map(([v, label]) => (
+            <button key={v} type="button" onClick={() => setSelFlow(v)}
+              className={`text-sm px-3 py-1.5 rounded-xl border transition-colors ${selFlow === v
+                ? 'bg-primary/15 border-primary/50 text-text font-medium'
+                : 'border-border text-text-2 hover:text-text'}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+
         <DropZone onEntries={setEntries} />
 
         {plan && (

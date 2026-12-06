@@ -35,8 +35,8 @@ export default function FilePreview({ files, index, onIndex, allowRotate = false
   const canRotate = allowRotate && (ext === 'pdf' || OFFICE_EXT.includes(ext));
 
   const renderBody = () => {
-    if (ext === 'pdf') return <PdfPreview src={api.fileUrl(file.relativePath)} rotation={rotation} highlights={highlights} onHover={onHover} />;
-    if (OFFICE_EXT.includes(ext)) return <PdfPreview src={api.filePdfUrl(file.relativePath)} rotation={rotation} highlights={highlights} onHover={onHover} />;
+    if (ext === 'pdf') return <PdfPreview src={api.fileUrl(file.relativePath)} path={file.relativePath} rotation={rotation} highlights={highlights} onHover={onHover} />;
+    if (OFFICE_EXT.includes(ext)) return <PdfPreview src={api.filePdfUrl(file.relativePath)} path={file.relativePath} rotation={rotation} highlights={highlights} onHover={onHover} />;
     if (ext === 'csv') return <SheetPreview relativePath={file.relativePath} />;
     return (
       <div className="h-full grid place-items-center text-text-2">

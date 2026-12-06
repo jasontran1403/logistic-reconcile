@@ -78,22 +78,30 @@ export function buildPlan(flow, entries) {
 }
 
 function findAnchor(dirs) {
+  const curYear = new Date().getFullYear();
   for (let i = 0; i < dirs.length; i++) {
-    // Case: folder gop dd.MM.yyyy
+    // Case: folder gop dd.MM.yyyy / Lo / file
     const m = DATE_COMBINED.exec(dirs[i]);
     if (m) {
       const [, dd, MM, yyyy] = m;
       const lot = dirs[i + 1];
-      // sau date phai la dung 1 folder lo, roi den file
       if (lot && i + 2 === dirs.length) {
         return { month: `${MM}.${yyyy}`, day: `${dd}.${MM}`, lot };
       }
     }
-    // Case: Thang(MM.yyyy) + Ngay(dd.MM) + Lo
+    // Case: Thang(MM.yyyy) / Ngay(dd.MM) / Lo / file
     if (MONTH.test(dirs[i]) && DAY.test(dirs[i + 1] || '')) {
       const lot = dirs[i + 2];
       if (lot && i + 3 === dirs.length) {
         return { month: dirs[i], day: dirs[i + 1], lot };
+      }
+    }
+    // Case: chi co Ngay(dd.MM) / Lo / file -> Thang suy ra = MM.<nam hien tai>
+    if (DAY.test(dirs[i])) {
+      const [dd, MM] = dirs[i].split('.');
+      const lot = dirs[i + 1];
+      if (lot && i + 2 === dirs.length) {
+        return { month: `${MM}.${curYear}`, day: dirs[i], lot };
       }
     }
   }

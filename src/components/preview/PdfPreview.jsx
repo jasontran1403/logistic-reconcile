@@ -3,6 +3,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import ZoomPanView from './ZoomPanView';
 import { ContentSkeleton } from '../ui/Skeleton';
+import { api } from '../../lib/api';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -28,7 +29,22 @@ if (typeof document !== 'undefined' && !document.getElementById('ddc-hl-style'))
  * Preview PDF (canvas). highlights = [{value, status, tooltip}] -> do chu trong text-layer,
  * ve khung mau + tooltip khi re chuot.
  */
-export default function PdfPreview({ src, rotation = 0, highlights = [], onHover }) {
+// Kiem tra canvas co "gan nhu trang" khong (de phat hien pdf.js render hong)
+function canvasBlank(canvas) {
+  try {
+    const ctx = canvas.getContext('2d');
+    const { width: w, height: h } = canvas;
+    const data = ctx.getImageData(0, 0, w, h).data;
+    let nonWhite = 0;
+    const step = Math.max(4, Math.floor((w * h) / 20000) * 4); // lay mau thua
+    for (let i = 0; i < data.length; i += step) {
+      if (data[i] < 245 || data[i + 1] < 245 || data[i + 2] < 245) { nonWhite++; if (nonWhite > 40) return false; }
+    }
+    return true;
+  } catch { return false; }
+}
+
+export default function PdfPreview({ src, path, rotation = 0, highlights = [], onHover }) {
   const hostRef = useRef(null);
   const pagesRef = useRef([]); // [{overlay, items:[{str,left,top,w,h}]}]
   const onHoverRef = useRef(onHover);
@@ -36,11 +52,56 @@ export default function PdfPreview({ src, rotation = 0, highlights = [], onHover
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [nonce, setNonce] = useState(0);
+  const [imageMode, setImageMode] = useState(false); // #9b fallback: render bang anh tu server
+
+  useEffect(() => { setImageMode(false); }, [src]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true); setError('');
     pagesRef.current = [];
+
+    // ---- Che do ANH (fallback): render tung trang bang <img> tu server ----
+    if (imageMode) {
+      (async () => {
+        try {
+          const host = hostRef.current; if (!host) return;
+          host.innerHTML = '';
+          const pages = [];
+          // tai lan luot cho den khi het trang (server tra 404/loi khi vuot)
+          for (let i = 0; i < 60; i++) {
+            const url = api.filePageImageUrl(path, i);
+            // eslint-disable-next-line no-await-in-loop
+            const ok = await new Promise((resolve) => {
+              const im = new Image();
+              im.onload = () => {
+                const wrap = document.createElement('div');
+                wrap.style.cssText = `position:relative;width:${im.naturalWidth}px;height:${im.naturalHeight}px;margin:0 auto 10px;`;
+                im.style.cssText = 'display:block;box-shadow:0 1px 6px rgba(0,0,0,.15)';
+                wrap.appendChild(im);
+                const overlay = document.createElement('div');
+                overlay.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+                wrap.appendChild(overlay);
+                host.appendChild(wrap);
+                pages.push({ overlay, items: [], width: im.naturalWidth, height: im.naturalHeight });
+                resolve(true);
+              };
+              im.onerror = () => resolve(false);
+              im.src = url;
+            });
+            if (cancelled) return;
+            if (!ok) break;
+          }
+          pagesRef.current = pages;
+          setNonce((n) => n + 1);
+          if (!pages.length) setError('Không hiển thị được file này.');
+        } catch (e) { if (!cancelled) setError(e.message); }
+        finally { if (!cancelled) setLoading(false); }
+      })();
+      return () => { cancelled = true; };
+    }
+
+    // ---- Che do PDF (pdf.js) ----
     (async () => {
       try {
         const res = await fetch(src);
@@ -56,6 +117,7 @@ export default function PdfPreview({ src, rotation = 0, highlights = [], onHover
         if (!host) return;
         host.innerHTML = '';
         const pages = [];
+        let anyContent = false;
         for (let i = 1; i <= pdf.numPages; i++) {
           const page = await pdf.getPage(i);
           const viewport = page.getViewport({ scale: 2, rotation });
@@ -74,6 +136,7 @@ export default function PdfPreview({ src, rotation = 0, highlights = [], onHover
 
           await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
           if (cancelled) return;
+          if (!anyContent && !canvasBlank(canvas)) anyContent = true;
 
           // vi tri cac doan chu
           const tc = await page.getTextContent();
@@ -87,16 +150,22 @@ export default function PdfPreview({ src, rotation = 0, highlights = [], onHover
           }
           pages.push({ overlay, items, width: viewport.width, height: viewport.height });
         }
+        // pdf.js render ra TRANG het (va co trang) -> tu chuyen sang che do anh
+        if (!anyContent && pdf.numPages > 0 && path) { setImageMode(true); return; }
         pagesRef.current = pages;
         setNonce((n) => n + 1);
       } catch (e) {
-        if (!cancelled) setError(e.message);
+        // pdf.js loi han -> thu che do anh neu co path
+        if (!cancelled) {
+          if (path) { setImageMode(true); return; }
+          setError(e.message);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [src, rotation]);
+  }, [src, rotation, imageMode, path]);
 
   // ve highlight khi co ket qua / sau render
   useEffect(() => {
@@ -153,7 +222,15 @@ export default function PdfPreview({ src, rotation = 0, highlights = [], onHover
           <p className="text-red-500 text-sm text-center max-w-md">{error}</p>
         </div>
       )}
-      <ZoomPanView className="h-full" fitOnLoad fitKey={`${src}|${rotation}`}>
+      {/* #9b: nut chuyen che do khi pdf.js hien trang (render bang anh server) */}
+      {path && (
+        <button type="button" onClick={() => setImageMode((v) => !v)}
+          className="absolute top-2 right-2 z-20 text-xs px-2 py-1 rounded-lg border border-border bg-surface/90 text-text-2 hover:text-text shadow-sm"
+          title="Nếu trang bị trắng, bấm để xem bằng ảnh">
+          {imageMode ? 'Xem PDF' : 'Xem bằng ảnh'}
+        </button>
+      )}
+      <ZoomPanView className="h-full" fitOnLoad fitKey={`${src}|${rotation}|${imageMode}`}>
         <div ref={hostRef} className="p-3" />
       </ZoomPanView>
     </div>

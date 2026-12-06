@@ -71,6 +71,7 @@ export default function ReconcileModal({ files, onClose }) {
   const [sel, setSel] = useState(0);
   const [allResults, setAllResults] = useState([]);          // ket qua doi chieu ca lo
   const [rightHL, setRightHL] = useState([]); // highlight nguoc tren bang chung khi hover
+  const [hoverFile, setHoverFile] = useState(null); // ten file nguon dang hover (de doi mau tab)
   const [srcFields, setSrcFields] = useState([]); // toa do field nguon (bbox) de highlight PDF scan
   const [aiLoading, setAiLoading] = useState(false);
 
@@ -97,7 +98,7 @@ export default function ReconcileModal({ files, onClose }) {
   // Nap bang chung + ket qua THEO LO (chi chay lai khi doi lo, khong chay lai khi next/prev to khai)
   useEffect(() => {
     if (folderId == null) { setRawEvidence([]); setError(''); setAllResults([]); setSrcFields([]); setAiLoading(false); return; }
-    setLoading(true); setError(''); setSel(0); setAllResults([]); setSrcFields([]);
+    setLoading(true); setError(''); setSel(0); setAllResults([]); setSrcFields([]); setRightHL([]); setHoverFile(null);
     api.reconcileSourceFields(folderId).then(setSrcFields).catch(() => {});
     api.folderContent(folderId)
       .then((c) => setRawEvidence((c.files || []).filter((f) =>
@@ -125,14 +126,18 @@ export default function ReconcileModal({ files, onClose }) {
   // Danh sach bang chung co the co it di sau khi loc -> giu sel trong pham vi
   useEffect(() => { if (sel >= evidence.length) setSel(0); }, [evidence.length, sel]);
 
-  // doi file bang chung -> bo highlight hover cu
-  useEffect(() => { setRightHL([]); }, [sel]);
-
-  // hover vung data tren to khai -> highlight gia tri tuong ung o BAT KY file bang chung dang mo
-  // (so van don/so hoa don... xuat hien o nhieu file; so sanh da dang: tho, chi so, so VN/quoc te)
+  // hover vung data tren to khai -> highlight tren DUNG file nguon da lay data,
+  // nhay sang file do va doi mau tab de biet data lay tu file nao (#12).
   const handleHover = (hl) => {
-    if (!hl) { setRightHL([]); return; }
-    const active = evidence[sel];
+    if (!hl) { setRightHL([]); setHoverFile(null); return; }
+    const srcName = hl.src?.fileName || null;
+    // Khong biet nguon (thieu/chua match) -> khong highlight bay (tranh highlight nham file trang)
+    if (!srcName) { setRightHL([]); setHoverFile(null); return; }
+    const idx = evidence.findIndex((f) => f.fileName === srcName);
+    if (idx < 0) { setRightHL([]); setHoverFile(null); return; } // nguon da bi loc (file trang/rac)
+    if (idx !== sel) setSel(idx);
+    setHoverFile(srcName);
+    const active = evidence[idx]; // file nguon (khong phai file dang mo cu)
 
     // Gom ứng viên text (nhiều dạng giá trị) để tìm trong text-layer
     const cands = new Set();
@@ -198,13 +203,17 @@ export default function ReconcileModal({ files, onClose }) {
             ) : (
               <>
                 <div className="flex gap-2 overflow-x-auto pb-2 mb-2 shrink-0">
-                  {evidence.map((f, i) => (
+                  {evidence.map((f, i) => {
+                    const isSrc = hoverFile && f.fileName === hoverFile; // file chua data dang hover
+                    return (
                     <button key={f.id} onClick={() => setSel(i)}
                       className={`px-3 py-1.5 rounded-lg text-xs whitespace-nowrap border transition-colors
-                        ${i === sel ? 'bg-primary text-on-primary border-primary' : 'bg-surface border-border text-text-2 hover:bg-surface-2'}`}>
+                        ${i === sel ? 'bg-primary text-on-primary border-primary' : 'bg-surface border-border text-text-2 hover:bg-surface-2'}
+                        ${isSrc ? 'ring-2 ring-emerald-400 border-emerald-400' : ''}`}>
                       <span className="opacity-70 mr-1">{/_PL[_.]|packing/i.test(f.fileName) ? 'Packing List' : (DOC_LABELS[f.docType] || '')}</span>{f.fileName}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="flex-1 min-h-0">
                   <FilePreview files={evidence} index={sel} onIndex={setSel} allowRotate highlights={rightHL} />

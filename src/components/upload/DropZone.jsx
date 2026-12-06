@@ -1,14 +1,13 @@
 import { motion } from 'framer-motion';
-import { UploadCloud, FolderUp, FilePlus2 } from 'lucide-react';
+import { UploadCloud, FolderUp } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { readDataTransfer, readDirectoryInput, readFileInput } from '../../lib/entries';
+import { readDataTransfer, readDirectoryInput } from '../../lib/entries';
 
 /**
  * Khung keo-tha nhieu file hoac 1 folder lon. Goi onEntries([{file,path}]).
  */
 export default function DropZone({ onEntries, busy }) {
   const [over, setOver] = useState(false);
-  const fileInput = useRef(null);
   const dirInput = useRef(null);
 
   const handleDrop = async (e) => {
@@ -43,20 +42,13 @@ export default function DropZone({ onEntries, busy }) {
         </motion.div>
 
         <p className="font-medium text-text">
-          {over ? 'Thả vào đây…' : 'Kéo & thả file hoặc nguyên folder'}
+          {over ? 'Thả vào đây…' : 'Kéo & thả FOLDER (ngày dd.MM hoặc folder chứa nhiều ngày)'}
         </p>
         <p className="text-sm text-text-2 mt-1">
-          Hỗ trợ nhiều file cùng lúc hoặc 1 thư mục lớn (lọc tự động file rác MV)
+          Chỉ nhận thư mục — hệ thống tự đưa vào đúng tháng, tạo tháng nếu thiếu (lọc file rác)
         </p>
 
         <div className="flex items-center justify-center gap-2 mt-4">
-          <button
-            onClick={() => fileInput.current?.click()}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm
-              bg-surface border border-border hover:bg-surface-2 transition-colors"
-          >
-            <FilePlus2 size={16} /> Chọn file
-          </button>
           <button
             onClick={() => dirInput.current?.click()}
             className="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-sm
@@ -66,10 +58,6 @@ export default function DropZone({ onEntries, busy }) {
           </button>
         </div>
 
-        <input
-          ref={fileInput} type="file" multiple hidden
-          onChange={(e) => { if (e.target.files?.length) onEntries(readFileInput(e.target.files)); e.target.value = ''; }}
-        />
         <input
           ref={dirInput} type="file" webkitdirectory="" directory="" multiple hidden
           onChange={(e) => { if (e.target.files?.length) onEntries(readDirectoryInput(e.target.files)); e.target.value = ''; }}
