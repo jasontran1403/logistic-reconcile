@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { RefreshCw, Wallet, Plus, Loader2, Download, FileText, Users, CalendarRange } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
+import { RefreshCw, Wallet, Plus, Loader2, Download, FileText, Users, CalendarRange, ChevronRight, ChevronDown } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
@@ -56,6 +56,7 @@ export default function AdminPage() {
   const [exp, setExp] = useState(null);       // {all:bool, ids:Set} - modal xuat bao cao
   const [exporting, setExporting] = useState(false);
   const [jobs, setJobs] = useState([]);       // thong ke theo JOB
+  const [openJob, setOpenJob] = useState(null); // index JOB dang mo rong (xem file ben trong)
 
   const load = () => {
     setLoading(true);
@@ -128,39 +129,83 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {/* QUẢN LÝ THEO JOB — token/chi phí mỗi lô; vẫn lưu khi lô/file đã bị xóa */}
+      {/* QUẢN LÝ THEO JOB — token/chi phí mỗi lô; vẫn lưu khi lô/file đã bị xóa. Click 1 JOB để xem từng file. */}
       <div className="p-4 pb-0">
-        <p className="text-xs font-medium text-text-2 mb-2">Theo JOB ({jobs.length}) — token &amp; chi phí mỗi lô (giữ cả lô/file đã xóa)</p>
+        <p className="text-xs font-medium text-text-2 mb-2">Theo JOB ({jobs.length}) — token &amp; chi phí mỗi lô (giữ cả lô/file đã xóa) · bấm 1 JOB để xem từng file</p>
         <div className="rounded-xl border border-border bg-surface overflow-hidden">
           <div className="max-h-[50vh] overflow-auto">
             <table className="w-full text-xs">
               <thead className="bg-surface-2/60 text-text-2 sticky top-0">
                 <tr>
+                  <th className="text-left px-2 py-1.5 w-6"></th>
                   <th className="text-left px-2 py-1.5">JOB</th>
                   <th className="text-left px-2 py-1.5">Tài khoản</th>
                   <th className="text-left px-2 py-1.5">Model</th>
                   <th className="text-right px-2 py-1.5">Token in</th>
                   <th className="text-right px-2 py-1.5">Token out</th>
                   <th className="text-right px-2 py-1.5">Chi phí</th>
-                  <th className="text-right px-2 py-1.5">Số lần</th>
+                  <th className="text-right px-2 py-1.5">Số file đã xử lý</th>
                   <th className="text-left px-2 py-1.5">Gần nhất</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
                 {jobs.length === 0 ? (
-                  <tr><td colSpan={8} className="px-2 py-4 text-center text-text-2">Chưa có dữ liệu</td></tr>
-                ) : jobs.map((j, i) => (
-                  <tr key={i} className="hover:bg-surface-2/40">
-                    <td className="px-2 py-1.5 text-text">{j.jobName || `#${j.folderId ?? '?'}`}</td>
-                    <td className="px-2 py-1.5 text-text-2">{userName(j.userId)}</td>
-                    <td className="px-2 py-1.5 text-text-2">{j.models}</td>
-                    <td className="px-2 py-1.5 text-right">{fmtTok(j.inputTokens)}</td>
-                    <td className="px-2 py-1.5 text-right">{fmtTok(j.outputTokens)}</td>
-                    <td className="px-2 py-1.5 text-right text-red-500">{fmtUsd(j.costUsd)}</td>
-                    <td className="px-2 py-1.5 text-right">{j.runs}</td>
-                    <td className="px-2 py-1.5 text-text-2">{fmtTime(j.lastTime)}</td>
-                  </tr>
-                ))}
+                  <tr><td colSpan={9} className="px-2 py-4 text-center text-text-2">Chưa có dữ liệu</td></tr>
+                ) : jobs.map((j, i) => {
+                  const open = openJob === i;
+                  return (
+                    <Fragment key={i}>
+                      <tr className="hover:bg-surface-2/40 cursor-pointer" onClick={() => setOpenJob(open ? null : i)}>
+                        <td className="px-2 py-1.5 text-text-2">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
+                        <td className="px-2 py-1.5 text-text">{j.jobName || `#${j.folderId ?? '?'}`}</td>
+                        <td className="px-2 py-1.5 text-text-2">{userName(j.userId)}</td>
+                        <td className="px-2 py-1.5 text-text-2">{j.models}</td>
+                        <td className="px-2 py-1.5 text-right">{fmtTok(j.inputTokens)}</td>
+                        <td className="px-2 py-1.5 text-right">{fmtTok(j.outputTokens)}</td>
+                        <td className="px-2 py-1.5 text-right text-red-500">{fmtUsd(j.costUsd)}</td>
+                        <td className="px-2 py-1.5 text-right">{j.runs}</td>
+                        <td className="px-2 py-1.5 text-text-2">{fmtTime(j.lastTime)}</td>
+                      </tr>
+                      {open && (
+                        <tr className="bg-surface-2/30">
+                          <td></td>
+                          <td colSpan={8} className="px-2 py-2">
+                            <div className="rounded-lg border border-border/60 overflow-hidden">
+                              <table className="w-full text-[11px]">
+                                <thead className="bg-surface-2/60 text-text-2">
+                                  <tr>
+                                    <th className="text-left px-2 py-1">Tên file</th>
+                                    <th className="text-left px-2 py-1">Model</th>
+                                    <th className="px-2 py-1">Loại</th>
+                                    <th className="text-right px-2 py-1">Token in</th>
+                                    <th className="text-right px-2 py-1">Token out</th>
+                                    <th className="text-right px-2 py-1">Chi phí</th>
+                                    <th className="text-left px-2 py-1">Thời gian</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-border/40">
+                                  {(!j.files || j.files.length === 0) ? (
+                                    <tr><td colSpan={7} className="px-2 py-2 text-center text-text-2">Không có file</td></tr>
+                                  ) : j.files.map((f, k) => (
+                                    <tr key={k} className="hover:bg-surface-2/40">
+                                      <td className="px-2 py-1 text-text break-all">{f.fileName || '—'}</td>
+                                      <td className="px-2 py-1 text-text-2">{f.model}</td>
+                                      <td className="px-2 py-1 text-center"><CallTypeBadge type={f.callType} /></td>
+                                      <td className="px-2 py-1 text-right">{fmtTok(f.inputTokens)}</td>
+                                      <td className="px-2 py-1 text-right">{fmtTok(f.outputTokens)}</td>
+                                      <td className="px-2 py-1 text-right text-red-500">{fmtUsd(f.costUsd)}</td>
+                                      <td className="px-2 py-1 text-text-2">{fmtTime(f.time)}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -247,29 +292,7 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {/* Lịch sử nạp CHUNG */}
-      <div className="px-4 pb-6">
-        <p className="text-xs font-medium text-text-2 mb-1 flex items-center gap-1"><Wallet size={13} /> Lịch sử nạp quỹ chung</p>
-        <div className="rounded-xl border border-border overflow-hidden max-h-56 overflow-y-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-surface-2/60 text-text-2 sticky top-0">
-              <tr><th className="text-left px-3 py-1.5">Thời gian</th><th className="text-right px-3 py-1.5">Số tiền</th><th className="text-left px-3 py-1.5">Ghi chú</th></tr>
-            </thead>
-            <tbody>
-              {(!pool || pool.recentFunds.length === 0) && <tr><td colSpan={3} className="text-center py-3 text-text-2">Chưa có</td></tr>}
-              {pool?.recentFunds.map((r, i) => (
-                <tr key={i} className="border-t border-border/50">
-                  <td className="px-3 py-1.5">{fmtTime(r.time)}</td>
-                  <td className="px-3 py-1.5 text-right text-emerald-600">{fmtUsd(r.amount)}</td>
-                  <td className="px-3 py-1.5">{r.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <Modal open={!!fund} onClose={() => !busy && setFund(null)} size="md"
+      <Modal open={!!fund} onClose={() => !busy && setFund(null)} size="lg"
         title="Nạp quỹ chung" icon={<Wallet size={18} />}
         footer={
           <div className="flex justify-end gap-2">
@@ -280,12 +303,36 @@ export default function AdminPage() {
           </div>
         }>
         {fund && (
-          <div className="space-y-2">
-            <input autoFocus type="number" step="0.01" value={fund.amount}
-              onChange={(e) => setFund({ ...fund, amount: e.target.value })} placeholder="Số tiền (USD)"
-              className="w-full px-3 py-2 rounded-xl bg-surface-2/50 border border-border text-sm focus:outline-none focus:ring-2 focus:ring-ring/40" />
-            <input value={fund.note} onChange={(e) => setFund({ ...fund, note: e.target.value })} placeholder="Ghi chú (tùy chọn)"
-              className="w-full px-3 py-2 rounded-xl bg-surface-2/50 border border-border text-sm focus:outline-none focus:ring-2 focus:ring-ring/40" />
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <input autoFocus type="number" step="0.01" value={fund.amount}
+                onChange={(e) => setFund({ ...fund, amount: e.target.value })} placeholder="Số tiền (USD)"
+                className="w-full px-3 py-2 rounded-xl bg-surface-2/50 border border-border text-sm focus:outline-none focus:ring-2 focus:ring-ring/40" />
+              <input value={fund.note} onChange={(e) => setFund({ ...fund, note: e.target.value })} placeholder="Ghi chú (tùy chọn)"
+                className="w-full px-3 py-2 rounded-xl bg-surface-2/50 border border-border text-sm focus:outline-none focus:ring-2 focus:ring-ring/40" />
+            </div>
+
+            {/* Lịch sử nạp quỹ chung — nằm trong modal */}
+            <div className="border-t border-border/60 pt-3">
+              <p className="text-xs font-medium text-text-2 mb-1.5 flex items-center gap-1"><Wallet size={13} /> Lịch sử nạp quỹ chung</p>
+              <div className="rounded-xl border border-border overflow-hidden max-h-56 overflow-y-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-surface-2/60 text-text-2 sticky top-0">
+                    <tr><th className="text-left px-3 py-1.5">Thời gian</th><th className="text-right px-3 py-1.5">Số tiền</th><th className="text-left px-3 py-1.5">Ghi chú</th></tr>
+                  </thead>
+                  <tbody>
+                    {(!pool || pool.recentFunds.length === 0) && <tr><td colSpan={3} className="text-center py-3 text-text-2">Chưa có</td></tr>}
+                    {pool?.recentFunds.map((r, i) => (
+                      <tr key={i} className="border-t border-border/50">
+                        <td className="px-3 py-1.5">{fmtTime(r.time)}</td>
+                        <td className="px-3 py-1.5 text-right text-emerald-600">{fmtUsd(r.amount)}</td>
+                        <td className="px-3 py-1.5">{r.note}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         )}
       </Modal>
