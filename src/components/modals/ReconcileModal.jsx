@@ -75,30 +75,18 @@ export default function ReconcileModal({ files, onClose }) {
   const [rightHL, setRightHL] = useState([]); // highlight nguoc tren bang chung khi hover
   const [hoverFile, setHoverFile] = useState(null); // ten file nguon dang hover (de doi mau tab)
   const [srcFields, setSrcFields] = useState([]); // toa do field nguon (bbox) de highlight PDF scan
-  const [declFields, setDeclFields] = useState([]); // toa do O (cellRef) cua to khai
   const [aiLoading, setAiLoading] = useState(false);
 
   // Doi lo -> ve to khai dau tien
   useEffect(() => { setDeclIdx(0); }, [folderId]);
 
   // Highlight tren to khai = ket qua cua RIENG to khai dang xem (tinh lai ngay khi next/prev, khong reload)
-  // Highlight theo Ô (cellRef) cho tờ khai: kết quả đối chiếu của tờ khai đang xem + cellRef từ POI.
-  const cellHighlights = useMemo(() => {
+  // Highlight tờ khai: preview bằng PDF (LibreOffice) -> dò chữ theo giá trị (tight + neo nhãn).
+  const highlights = useMemo(() => {
     if (!cur) return [];
     const mine = allResults.filter((x) => !x.declFile || x.declFile === cur.relativePath);
-    const hls = buildHighlights(mine); // đã lọc field không highlight (xuất xứ header)
-    const refByKey = new Map();
-    for (const d of declFields) {
-      if (d.declFile && cur.relativePath && d.declFile !== cur.relativePath) continue;
-      if (d.cellRef) refByKey.set(d.fieldKey + '|' + (d.lineIndex ?? ''), d.cellRef);
-    }
-    return hls
-      .map((h) => {
-        const cellRef = refByKey.get(h.fieldKey + '|' + (h.lineIndex ?? ''));
-        return cellRef ? { ...h, cellRef } : null;
-      })
-      .filter(Boolean);
-  }, [allResults, declFields, cur]);
+    return buildHighlights(mine);
+  }, [allResults, cur]);
 
   // Bang chung hien thi = bo master/to khai/junk (BE) + bo packing list (ten)
   // + bo file trich xuat KHONG ra field nao (file trang / scan loi) khi da co data trich xuat.
@@ -112,10 +100,9 @@ export default function ReconcileModal({ files, onClose }) {
 
   // Nap bang chung + ket qua THEO LO (chi chay lai khi doi lo, khong chay lai khi next/prev to khai)
   useEffect(() => {
-    if (folderId == null) { setRawEvidence([]); setError(''); setAllResults([]); setSrcFields([]); setDeclFields([]); setAiLoading(false); return; }
-    setLoading(true); setError(''); setSel(0); setAllResults([]); setSrcFields([]); setDeclFields([]); setRightHL([]); setHoverFile(null);
+    if (folderId == null) { setRawEvidence([]); setError(''); setAllResults([]); setSrcFields([]); setAiLoading(false); return; }
+    setLoading(true); setError(''); setSel(0); setAllResults([]); setSrcFields([]); setRightHL([]); setHoverFile(null);
     api.reconcileSourceFields(folderId).then(setSrcFields).catch(() => {});
-    api.reconcileDeclFields(folderId).then(setDeclFields).catch(() => {});
     api.folderContent(folderId)
       .then((c) => setRawEvidence((c.files || []).filter((f) =>
         f.docType !== 'MASTER_DATA'      // bo master data
@@ -134,10 +121,7 @@ export default function ReconcileModal({ files, onClose }) {
         if (r.computed) apply();
         else setTimeout(apply, Math.max(0, 1200 - (Date.now() - start)));
         // Vua trich xuat xong -> nap lai toa do field nguon de loc file trang/scan loi
-        if (r.computed) {
-          api.reconcileSourceFields(folderId).then(setSrcFields).catch(() => {});
-          api.reconcileDeclFields(folderId).then(setDeclFields).catch(() => {});
-        }
+        if (r.computed) api.reconcileSourceFields(folderId).then(setSrcFields).catch(() => {});
       })
       .catch((e) => { setAiLoading(false); toast.error(e.message); });
   }, [folderId]);
@@ -224,7 +208,7 @@ export default function ReconcileModal({ files, onClose }) {
             </p>
             <div className="flex-1 min-h-0">
               <FilePreview files={decls} index={Math.min(declIdx, decls.length - 1)} onIndex={setDeclIdx}
-                cellMode cellHighlights={cellHighlights} onHover={handleHover} />
+                highlights={highlights} onHover={handleHover} />
             </div>
           </div>
 
