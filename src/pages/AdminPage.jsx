@@ -22,6 +22,28 @@ const ERR_TYPES = [
 const fmtTok = (n) => (n ?? 0).toLocaleString('vi-VN');
 const fmtUsd = (n) => '$' + (n ?? 0).toFixed(4);
 const fmtTime = (t) => (t ? new Date(t).toLocaleString('vi-VN') : '');
+
+// Gom file 1 JOB thành TỪNG LẦN đối chiếu (các file cùng 1 lần được ghi cách nhau vài giây).
+// files vào đã sắp xếp mới -> cũ. Trả về nhóm mới nhất ở đầu, đánh số: mới nhất = n, cũ nhất = 1.
+function groupRuns(files) {
+  if (!files || !files.length) return [];
+  const GAP = 90 * 1000; // > 90s coi là lần đối chiếu khác
+  const groups = [];
+  let cur = null, prevT = null;
+  for (const f of files) {
+    const t = f.time ? new Date(f.time).getTime() : 0;
+    if (cur && prevT != null && Math.abs(prevT - t) <= GAP) cur.files.push(f);
+    else { cur = { files: [f], time: f.time }; groups.push(cur); }
+    prevT = t;
+  }
+  const n = groups.length;
+  return groups.map((g, i) => {
+    const inTok = g.files.reduce((s, f) => s + (f.inputTokens || 0), 0);
+    const outTok = g.files.reduce((s, f) => s + (f.outputTokens || 0), 0);
+    const cost = g.files.reduce((s, f) => s + (f.costUsd || 0), 0);
+    return { runNo: n - i, time: g.time, files: g.files, inTok, outTok, cost };
+  });
+}
 const dmy = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 
 // SYNC = goi thang (truc tiep /v1/messages); BATCH = qua Batch API
@@ -110,16 +132,16 @@ export default function AdminPage() {
   const fmtTime = (t) => { try { return t ? new Date(t).toLocaleString('vi-VN') : '—'; } catch { return '—'; } };
 
   return (
-    <div className="min-h-screen bg-bg">
+    <div className="h-[100dvh] flex flex-col overflow-hidden bg-bg">
       <Navbar />
-      <div className="flex items-center justify-end gap-2 px-4 pt-20 pb-3 border-b border-border bg-surface/60 backdrop-blur">
+      <div className="shrink-0 flex items-center justify-end gap-2 px-4 pt-20 pb-3 border-b border-border bg-surface/60 backdrop-blur">
         <Button variant="outline" size="sm" onClick={() => setExp({ all: true, ids: new Set(), from: null, to: null, errors: new Set() })}><Download size={15} /> Export báo cáo</Button>
         <Button variant="accent" size="sm" onClick={() => setFund({ amount: '', note: '' })}><Plus size={15} /> Nạp quỹ chung</Button>
         <Button variant="outline" size="sm" onClick={load}><RefreshCw size={15} /> Tải lại</Button>
       </div>
 
       {/* 4 CARD CHUNG (pool) - mọi user thấy giống nhau */}
-      <div className="p-4 pb-0">
+      <div className="shrink-0 px-4 pt-3 pb-2">
         <p className="text-xs font-medium text-text-2 mb-2">Quỹ chung (tổng tất cả tài khoản)</p>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <Card label="Số dư quỹ" value={fmtUsd(pool?.balance)} cls="text-primary" />
@@ -129,11 +151,11 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {/* QUẢN LÝ THEO JOB — token/chi phí mỗi lô; vẫn lưu khi lô/file đã bị xóa. Click 1 JOB để xem từng file. */}
-      <div className="p-4 pb-0">
-        <p className="text-xs font-medium text-text-2 mb-2">Theo JOB ({jobs.length}) — token &amp; chi phí mỗi lô (giữ cả lô/file đã xóa) · bấm 1 JOB để xem từng file</p>
-        <div className="rounded-xl border border-border bg-surface overflow-hidden">
-          <div className="max-h-[50vh] overflow-auto">
+      {/* QUẢN LÝ THEO JOB — nằm DƯỚI (order-3), chiếm hết chiều cao còn lại, tự cuộn bên trong. */}
+      <div className="order-3 flex-1 min-h-0 px-4 pb-4 flex flex-col">
+        <p className="shrink-0 text-xs font-medium text-text-2 mb-2">Theo JOB ({jobs.length}) — token &amp; chi phí mỗi lô (giữ cả lô/file đã xóa) · bấm 1 JOB để xem từng file</p>
+        <div className="flex-1 min-h-0 rounded-xl border border-border bg-surface overflow-hidden">
+          <div className="h-full overflow-auto">
             <table className="w-full text-xs">
               <thead className="bg-surface-2/60 text-text-2 sticky top-0">
                 <tr>
@@ -186,16 +208,26 @@ export default function AdminPage() {
                                 <tbody className="divide-y divide-border/40">
                                   {(!j.files || j.files.length === 0) ? (
                                     <tr><td colSpan={7} className="px-2 py-2 text-center text-text-2">Không có file</td></tr>
-                                  ) : j.files.map((f, k) => (
-                                    <tr key={k} className="hover:bg-surface-2/40">
-                                      <td className="px-2 py-1 text-text break-all">{f.fileName || '—'}</td>
-                                      <td className="px-2 py-1 text-text-2">{f.model}</td>
-                                      <td className="px-2 py-1 text-center"><CallTypeBadge type={f.callType} /></td>
-                                      <td className="px-2 py-1 text-right">{fmtTok(f.inputTokens)}</td>
-                                      <td className="px-2 py-1 text-right">{fmtTok(f.outputTokens)}</td>
-                                      <td className="px-2 py-1 text-right text-red-500">{fmtUsd(f.costUsd)}</td>
-                                      <td className="px-2 py-1 text-text-2">{fmtTime(f.time)}</td>
-                                    </tr>
+                                  ) : groupRuns(j.files).map((g) => (
+                                    <Fragment key={g.runNo}>
+                                      {/* phân cách theo LẦN đối chiếu (mới nhất ở trên) */}
+                                      <tr className="bg-surface-2/70">
+                                        <td colSpan={7} className="px-2 py-1 text-[11px] font-semibold text-text">
+                                          Lần {g.runNo} · {fmtTime(g.time)} · {g.files.length} file · <span className="text-red-500">{fmtUsd(g.cost)}</span>
+                                        </td>
+                                      </tr>
+                                      {g.files.map((f, k) => (
+                                        <tr key={k} className="hover:bg-surface-2/40">
+                                          <td className="px-2 py-1 pl-5 text-text break-all">{f.fileName || '—'}</td>
+                                          <td className="px-2 py-1 text-text-2">{f.model}</td>
+                                          <td className="px-2 py-1 text-center"><CallTypeBadge type={f.callType} /></td>
+                                          <td className="px-2 py-1 text-right">{fmtTok(f.inputTokens)}</td>
+                                          <td className="px-2 py-1 text-right">{fmtTok(f.outputTokens)}</td>
+                                          <td className="px-2 py-1 text-right text-red-500">{fmtUsd(f.costUsd)}</td>
+                                          <td className="px-2 py-1 text-text-2">{fmtTime(f.time)}</td>
+                                        </tr>
+                                      ))}
+                                    </Fragment>
                                   ))}
                                 </tbody>
                               </table>
@@ -212,14 +244,15 @@ export default function AdminPage() {
         </div>
       </div>
 
-      <div className="p-4 grid grid-cols-1 lg:grid-cols-[1fr_1.4fr] gap-4">
+      {/* Tài khoản + chi tiết — order-2 (trên JOB), cao cố định, mỗi panel tự cuộn */}
+      <div className="order-2 shrink-0 h-[38vh] px-4 pb-3 grid grid-cols-1 lg:grid-cols-[1fr_1.4fr] gap-4">
         {/* Danh sach user */}
-        <div className="rounded-xl border border-border bg-surface overflow-hidden">
-          <div className="px-4 py-2.5 border-b border-border text-sm font-medium text-text">Tài khoản ({users.length})</div>
+        <div className="rounded-xl border border-border bg-surface overflow-hidden flex flex-col min-h-0">
+          <div className="shrink-0 px-4 py-2.5 border-b border-border text-sm font-medium text-text">Tài khoản ({users.length})</div>
           {loading ? (
             <div className="p-6 text-center text-text-2"><Loader2 className="animate-spin mx-auto" /></div>
           ) : (
-            <div className="divide-y divide-border/60 max-h-[65vh] overflow-y-auto">
+            <div className="divide-y divide-border/60 flex-1 min-h-0 overflow-y-auto">
               {users.map((u) => (
                 <button key={u.user.id} onClick={() => openDetail(u)}
                   className={`w-full text-left px-4 py-3 hover:bg-surface-2 transition-colors ${sel?.user.id === u.user.id ? 'bg-primary/10' : ''}`}>
@@ -241,7 +274,7 @@ export default function AdminPage() {
         </div>
 
         {/* Chi tiet 1 user (so lieu RIENG) */}
-        <div className="rounded-xl border border-border bg-surface p-4 min-h-[300px]">
+        <div className="rounded-xl border border-border bg-surface p-4 min-h-0 overflow-y-auto">
           {!sel ? (
             <div className="h-full grid place-items-center text-text-2">Chọn 1 tài khoản để xem chi tiết</div>
           ) : !detail ? (
