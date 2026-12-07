@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Search, GitCompareArrows, FileSpreadsheet, Inbox, AlertTriangle, RefreshCw, Loader2, Folder, Eye, Download } from 'lucide-react';
+import { Search, GitCompareArrows, FileSpreadsheet, Inbox, AlertTriangle, RefreshCw, Loader2, Folder, Eye, Download, ChevronDown, ChevronRight, CalendarDays } from 'lucide-react';
 import { api } from '../../lib/api';
 import { toast } from '../../store/toastStore';
 import Button from '../ui/Button';
@@ -42,6 +42,8 @@ export default function DeclarationTable({ flow, reloadKey }) {
   const [runningId, setRunningId] = useState(null); // lo dang doi chieu (lan dau)
   const [progress, setProgress] = useState(null); // {done,total,pct} khi dang xu ly
   const [reporting, setReporting] = useState(false); // dang xuat bao cao cua user
+  const [collapsed, setCollapsed] = useState(() => new Set()); // ngay dang thu gon (mac dinh mo het)
+  const toggleDate = (k) => setCollapsed((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
 
   // Xuat bao cao kiem soat (PDF) CHI gom file/JOB cua chinh user dang dang nhap.
   const handleMyReport = async () => {
@@ -97,6 +99,28 @@ export default function DeclarationTable({ flow, reloadKey }) {
 
   const missingCount = useMemo(() => rows.filter((r) => !r.declaration).length, [rows]);
   const folderOf = (rel) => displayPath(rel).split('/').slice(1).join(' / ') || '-';
+  // Tên lô (bỏ 2 cấp ngày/tháng ở đầu) để hiển thị trong thẻ JOB khi đã có header ngày.
+  const lotLabel = (g) => { const p = folderOf(g.folderPath).split(' / '); return p.slice(2).join(' / ') || p.join(' / '); };
+
+  // Gom các lô THEO NGÀY (path dạng "MM.YYYY / DD.MM / LG..."); mới nhất -> cũ nhất.
+  const dateGroups = useMemo(() => {
+    const info = (g) => {
+      const p = folderOf(g.folderPath).split(' / ');
+      const my = (p[0] || '').split('.');  // [MM, YYYY]
+      const dm = (p[1] || '').split('.');  // [DD, MM]
+      const dd = dm[0], mm = my[0] || dm[1], yy = my[1];
+      return (dd && mm && yy)
+        ? { key: `${yy}-${mm}-${dd}`, label: `${dd}/${mm}/${yy}`, sort: (+yy) * 10000 + (+mm) * 100 + (+dd) }
+        : { key: p[0] || 'khac', label: p[0] || 'Khác', sort: 0 };
+    };
+    const m = new Map();
+    for (const g of groups) {
+      const d = info(g);
+      if (!m.has(d.key)) m.set(d.key, { ...d, groups: [] });
+      m.get(d.key).groups.push(g);
+    }
+    return [...m.values()].sort((a, b) => b.sort - a.sort);
+  }, [groups]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const doRedo = async () => {
     if (!redoLot) return;
@@ -175,7 +199,21 @@ export default function DeclarationTable({ flow, reloadKey }) {
           </div>
         ) : (
           <AnimatePresence initial={false}>
-            {groups.map((g) => {
+            {dateGroups.map((dg) => {
+              const open = !collapsed.has(dg.key);
+              return (
+                <div key={dg.key} className="rounded-xl border border-border/60 bg-surface-2/10 overflow-hidden">
+                  {/* Header NGÀY - bấm để thu gọn/mở */}
+                  <button type="button" onClick={() => toggleDate(dg.key)}
+                    className="w-full flex items-center gap-2 px-3 py-2.5 bg-surface-2/40 hover:bg-surface-2/60 transition-colors">
+                    {open ? <ChevronDown size={16} className="text-text-2 shrink-0" /> : <ChevronRight size={16} className="text-text-2 shrink-0" />}
+                    <CalendarDays size={15} className="text-primary shrink-0" />
+                    <span className="font-semibold text-text">{dg.label}</span>
+                    <span className="text-xs text-text-2">· {dg.groups.length} lô</span>
+                  </button>
+                  {open && (
+                    <div className="p-2 space-y-2">
+                      {dg.groups.map((g) => {
               const hasDecl = g.items.some((it) => it.declaration);
               // Lo "da doi chieu" khi co it nhat 1 to khai co ket qua (recColor != null)
               const reconciled = g.items.some((it) => it.declaration && it.recColor);
@@ -193,7 +231,7 @@ export default function DeclarationTable({ flow, reloadKey }) {
                   {/* Header lo: 1 nut doi chieu + 1 nut kiem tra cho CA LO (tat ca to khai) */}
                   <div className={`flex items-center gap-2 px-3 py-2 border-b ${lotC ? lotC.head : 'bg-surface-2/40 border-border/60'}`}>
                     <Folder size={15} className="text-primary shrink-0" />
-                    <span className="text-sm font-medium text-text truncate flex-1">{folderOf(g.folderPath)}</span>
+                    <span className="text-sm font-medium text-text truncate flex-1">{lotLabel(g)}</span>
                     {running && (
                       <span className="flex items-center gap-2 shrink-0 text-xs text-text-2">
                         <span className="h-1.5 w-28 overflow-hidden rounded-full bg-surface-2">
@@ -250,6 +288,11 @@ export default function DeclarationTable({ flow, reloadKey }) {
                     })}
                   </div>
                 </motion.div>
+              );
+                      })}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </AnimatePresence>
