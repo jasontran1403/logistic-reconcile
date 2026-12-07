@@ -144,6 +144,7 @@ export const api = {
   reconcileRun: (folderId) => post(`${BASE}/reconcile/run?folderId=${folderId}`),
   reconcileProgress: (folderId) => req(`${BASE}/reconcile/progress?folderId=${folderId}`),
   reconcileSourceFields: (folderId) => req(`${BASE}/reconcile/source-fields?folderId=${folderId}`),
+  reconcileDeclFields: (folderId) => req(`${BASE}/reconcile/decl-fields?folderId=${folderId}`),
   reconcileRunAll: () => post(`${BASE}/reconcile/run-all`),
   reconcileRedo: (folderId) => post(`${BASE}/reconcile/redo?folderId=${folderId}`),
 

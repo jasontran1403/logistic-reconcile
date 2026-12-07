@@ -11,7 +11,7 @@ const OFFICE_EXT = ['xlsx', 'xls', 'xlsm', 'xlsb', 'doc', 'docx'];
  * Component preview tai su dung: next/prev + ten + thu tu.
  * allowRotate: hien nut xoay (cho file scan sai chieu, dung o phan bang chung).
  */
-export default function FilePreview({ files, index, onIndex, allowRotate = false, highlights = [], onRemove, onDelete, onHover }) {
+export default function FilePreview({ files, index, onIndex, allowRotate = false, highlights = [], onRemove, onDelete, onHover, cellMode = false, cellHighlights = [] }) {
   const file = files[index];
   const [rotation, setRotation] = useState(0);
 
@@ -36,7 +36,11 @@ export default function FilePreview({ files, index, onIndex, allowRotate = false
 
   const renderBody = () => {
     if (ext === 'pdf') return <PdfPreview src={api.fileUrl(file.relativePath)} path={file.relativePath} rotation={rotation} highlights={highlights} onHover={onHover} />;
-    if (OFFICE_EXT.includes(ext)) return <PdfPreview src={api.filePdfUrl(file.relativePath)} path={file.relativePath} rotation={rotation} highlights={highlights} onHover={onHover} />;
+    if (OFFICE_EXT.includes(ext)) {
+      // To khai (xlsx) o che do highlight theo O -> render dang bang (SheetPreview) de to dung O.
+      if (cellMode) return <SheetPreview relativePath={file.relativePath} highlights={cellHighlights} onHover={onHover} />;
+      return <PdfPreview src={api.filePdfUrl(file.relativePath)} path={file.relativePath} rotation={rotation} highlights={highlights} onHover={onHover} />;
+    }
     if (ext === 'csv') return <SheetPreview relativePath={file.relativePath} />;
     return (
       <div className="h-full grid place-items-center text-text-2">

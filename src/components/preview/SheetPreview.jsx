@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 import ZoomPanView from './ZoomPanView';
@@ -20,7 +20,13 @@ function borderCss(b) {
   return `${w} ${s} ${c}`;
 }
 
-// Do rong cot: lay tu SheetJS (dang tin cay hon). Giu nguyen nhu Excel, khong auto-expand.
+// Mau highlight theo trang thai doi chieu (khop mau voi PdfPreview)
+const STATUS = {
+  MATCH: { bg: 'rgba(34,197,94,.30)', bd: '#22c55e' },
+  MISMATCH: { bg: 'rgba(255,153,50,.35)', bd: '#ff9932' },
+  MISSING: { bg: 'rgba(239,68,68,.26)', bd: '#ef4444' },
+};
+
 function colPx(col) {
   if (!col) return 64;
   if (col.wpx) return Math.round(col.wpx);
@@ -29,7 +35,6 @@ function colPx(col) {
   return 64;
 }
 
-// Style tung o tu ExcelJS (font/vien/can le/mau), text lay tu SheetJS
 function cellStyle(ejsCell, sjsCell) {
   const st = (ejsCell && ejsCell.style) || {};
   const s = [];
@@ -56,7 +61,7 @@ function cellStyle(ejsCell, sjsCell) {
   return s.join(';');
 }
 
-// Dung 1 sheet: cau truc (do rong cot/o gop/gia tri) tu SheetJS + style tu ExcelJS
+// Dung 1 sheet. Moi td gan data-ref = toa do O (vd "H12") de highlight theo cellRef.
 function renderSheet(ws, ejsWs) {
   if (!ws['!ref']) return '<div style="padding:16px;color:#55615d">Sheet trống</div>';
   const range = XLSX.utils.decode_range(ws['!ref']);
@@ -85,12 +90,13 @@ function renderSheet(ws, ejsWs) {
       const key = r + '_' + c;
       if (covered.has(key)) continue;
       const a = anchor[key];
-      const cell = ws[XLSX.utils.encode_cell({ r, c })];
+      const ref = XLSX.utils.encode_cell({ r, c });
+      const cell = ws[ref];
       let val = ''; if (cell) val = cell.w != null ? cell.w : (cell.v != null ? String(cell.v) : '');
       const styleStr = ejsWs ? cellStyle(ejsWs.getCell(r + 1, c + 1), cell)
         : (cell && cell.t === 'n' ? 'text-align:right' : '');
       const span = a ? ` colspan="${a.cs}" rowspan="${a.rs}"` : '';
-      h += `<td style="${styleStr}"${span}>${esc(val)}</td>`;
+      h += `<td data-ref="${ref}" style="${styleStr}"${span}>${esc(val)}</td>`;
     }
     h += '</tr>';
   }
@@ -109,11 +115,17 @@ async function buildSheets(buf, ext) {
   }));
 }
 
-export default function SheetPreview({ relativePath }) {
+/**
+ * Preview file bang tinh. highlights = [{cellRef, status, tooltip, ...hl}] -> to mau O + hover.
+ */
+export default function SheetPreview({ relativePath, highlights = [], onHover }) {
   const [sheets, setSheets] = useState([]);
   const [active, setActive] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const gridRef = useRef(null);
+  const onHoverRef = useRef(onHover);
+  onHoverRef.current = onHover;
 
   useEffect(() => {
     let alive = true;
@@ -128,6 +140,46 @@ export default function SheetPreview({ relativePath }) {
   }, [relativePath]);
 
   const html = useMemo(() => sheets[active]?.html || '', [sheets, active]);
+
+  // Tu chon sheet chua O can highlight (to khai thuong 1 sheet; phong khi nhieu sheet)
+  useEffect(() => {
+    if (!highlights.length || !sheets.length) return;
+    const ref = highlights.find((h) => h.cellRef)?.cellRef;
+    if (!ref) return;
+    const i = sheets.findIndex((s) => s.html.includes(`data-ref="${ref}"`));
+    if (i >= 0 && i !== active) setActive(i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheets, highlights]);
+
+  // To mau O theo cellRef + gan hover (chay lai sau khi html/highlights doi)
+  useEffect(() => {
+    const root = gridRef.current;
+    if (!root) return;
+    const applied = [];
+    for (const hl of highlights) {
+      if (!hl.cellRef) continue;
+      const td = root.querySelector(`td[data-ref="${hl.cellRef}"]`);
+      if (!td) continue;
+      const st = STATUS[hl.status] || STATUS.MISSING;
+      td.style.setProperty('background', st.bg, 'important');
+      td.style.outline = `2px solid ${st.bd}`;
+      td.style.outlineOffset = '-2px';
+      td.style.cursor = 'help';
+      if (hl.tooltip) td.title = hl.tooltip;
+      const enter = () => onHoverRef.current && onHoverRef.current(hl);
+      const leave = () => onHoverRef.current && onHoverRef.current(null);
+      td.addEventListener('mouseenter', enter);
+      td.addEventListener('mouseleave', leave);
+      applied.push({ td, enter, leave });
+    }
+    return () => {
+      applied.forEach(({ td, enter, leave }) => {
+        td.removeEventListener('mouseenter', enter);
+        td.removeEventListener('mouseleave', leave);
+        td.style.outline = ''; td.style.cursor = '';
+      });
+    };
+  }, [html, highlights]);
 
   if (loading) return <ContentSkeleton />;
   if (error) return <div className="h-full flex items-center justify-center text-red-500 text-sm">{error}</div>;
@@ -145,8 +197,8 @@ export default function SheetPreview({ relativePath }) {
           ))}
         </div>
       )}
-      <ZoomPanView className="flex-1 bg-white">
-        <div className="ddc-xlsx" dangerouslySetInnerHTML={{ __html: html }} />
+      <ZoomPanView className="flex-1 bg-white" fitOnLoad fitKey={`${relativePath}|${active}`}>
+        <div ref={gridRef} className="ddc-xlsx" dangerouslySetInnerHTML={{ __html: html }} />
       </ZoomPanView>
       <style>{`
         .ddc-xlsx .xl { border-collapse: collapse; table-layout: fixed; font-size: 14px; line-height: 1.15;
