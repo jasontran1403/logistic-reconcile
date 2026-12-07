@@ -58,6 +58,8 @@ function AiProcessing() {
  */
 // File bang chung ko dung: packing list (ko phai invoice/awb header)
 const PL_RE = /_PL[_.]|packing/i;
+// Bang chung chi hien PDF/Word (docx -> PDF). Khong hien file bang tinh (xlsx/xls/xlsb/csv).
+const SHEET_RE = /\.(xlsx|xls|xlsm|xlsb|csv)$/i;
 
 export default function ReconcileModal({ files, onClose }) {
   const decls = files && files.length ? files : null;        // mang to khai cung 1 lo
@@ -89,7 +91,7 @@ export default function ReconcileModal({ files, onClose }) {
   // + bo file trich xuat KHONG ra field nao (file trang / scan loi) khi da co data trich xuat.
   const evidence = useMemo(() => {
     const curRel = cur ? cur.relativePath : null;
-    const base = rawEvidence.filter((f) => f.relativePath !== curRel && !PL_RE.test(f.fileName));
+    const base = rawEvidence.filter((f) => f.relativePath !== curRel && !PL_RE.test(f.fileName) && !SHEET_RE.test(f.fileName));
     if (!srcFields.length) return base; // chua co data trich xuat -> hien tat ca (tru PL)
     const useful = new Set(srcFields.map((s) => s.fileName));
     return base.filter((f) => useful.has(f.fileName));
@@ -153,6 +155,14 @@ export default function ReconcileModal({ files, onClose }) {
         add(same.value); addDigits(same.value);
         if (same.bx != null) bbox = { page: same.page || 0, bx: same.bx, by: same.by, bw: same.bw, bh: same.bh };
       }
+    }
+
+    // Field giá trị ngắn / dễ trùng: Tổng trị giá (có cả Product Total lẫn Shipment Total),
+    // Xuất xứ ("US" lọt trong "Customer"...) -> ưu tiên TỌA ĐỘ AI, không dò chữ (tránh highlight nhầm ô).
+    const BBOX_FIRST = new Set(['tong_tri_gia_hoa_don', 'xuat_xu']);
+    if (BBOX_FIRST.has(hl.fieldKey) && bbox) {
+      setRightHL([{ status: 'MATCH', animate: true, value: '', candidates: [], bbox, tooltip: 'Vị trí lấy dữ liệu' }]);
+      return;
     }
 
     add(hl.src?.value); add(hl.value);

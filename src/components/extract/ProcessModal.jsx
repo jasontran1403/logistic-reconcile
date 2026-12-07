@@ -56,6 +56,7 @@ export default function ProcessModal({ open, onClose, flow }) {
   const [checked, setChecked] = useState(() => new Set());
   const [q, setQ] = useState('');
   const [expanded, setExpanded] = useState(() => new Set()); // key ngay dang mo
+  const [reimporting, setReimporting] = useState(false);     // dang nap lai master data
 
   const status = useProcessStore((s) => s.status);
   const start = useProcessStore((s) => s.start);
@@ -75,6 +76,19 @@ export default function ProcessModal({ open, onClose, flow }) {
     clear();
     setChecked(new Set());
     setQ('');
+  };
+
+  // Nap lai master data: xoa data cu + doc lai 2 file o cap flow (Material: ca sheet; Tooling: sheet Verified)
+  const handleReimportMaster = async () => {
+    setReimporting(true);
+    try {
+      const r = await api.masterReimport();
+      toast.success(`Đã nạp lại master data: ${r?.count ?? 0} dòng`);
+    } catch (e) {
+      toast.error(e.message || 'Nạp lại master data lỗi');
+    } finally {
+      setReimporting(false);
+    }
   };
 
   useEffect(() => {
@@ -192,6 +206,17 @@ export default function ProcessModal({ open, onClose, flow }) {
               <div className="flex items-center gap-2 font-medium text-text"><FolderCog size={18} className="text-primary" /> Chọn folder lô</div>
               <p className="text-sm text-text-2 mt-1">Chọn nhiều folder lô để đưa vào hàng đợi xử lý.</p>
             </button>
+          </div>
+
+          {/* Master data: nap lai tu 2 file o cap Nhap-khau (xoa cu, doc lai theo sheet da khai bao) */}
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface-2/30 p-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 font-medium text-text"><Boxes size={16} className="text-primary" /> Master data (HS / mô tả theo Part)</div>
+              <p className="text-sm text-text-2 mt-0.5">Nạp lại từ 2 file ở cấp Nhập-khẩu (Material: cả sheet; Tooling: sheet “Verified”). Nạp lại sẽ xóa dữ liệu cũ.</p>
+            </div>
+            <Button variant="ghost" size="sm" onClick={handleReimportMaster} disabled={reimporting}>
+              {reimporting ? <Loader2 size={15} className="animate-spin" /> : <Database size={15} />} Nạp lại
+            </Button>
           </div>
 
           {mode === 'selected' && (

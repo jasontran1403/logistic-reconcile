@@ -15,6 +15,57 @@ const STATUS_STYLE = {
 
 const norm = (s) => (s || '').toString().toLowerCase().replace(/\s+/g, ' ').trim();
 const noSpace = (s) => norm(s).replace(/\s+/g, '');
+// bỏ dấu tiếng Việt để so nhãn/giá trị (Nước xuất xứ -> nuoc xuat xu)
+const deacc = (s) => (s || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/\s+/g, ' ').trim();
+const deaccNS = (s) => deacc(s).replace(/\s+/g, '');
+
+// Khớp "lỏng" (dùng cho bằng chứng/bên phải): giữ nguyên hành vi cũ — chứa chuỗi + nhiều ứng viên.
+function findLoose(pg, hl) {
+  const vN = norm(hl.value);
+  if (!(vN.length >= 2 || (hl.candidates && hl.candidates.length))) return null;
+  const extra = (hl.candidates || []).flatMap((c) => [noSpace(c), ...norm(c).split(/\s+/).map(noSpace)]);
+  const cands = [noSpace(hl.value), ...vN.split(/\s+/).map(noSpace).filter((c) => c.length >= 4), ...extra];
+  const uniq = [...new Set(cands.filter((c) => c && c.length >= 2))].sort((a, b) => b.length - a.length);
+  return pg.items.find((it) => {
+    const iN = norm(it.str);
+    if (vN.length >= 2 && iN.includes(vN)) return true;
+    const iNS = noSpace(it.str);
+    return uniq.some((c) => iNS.includes(c));
+  }) || null;
+}
+
+// Khớp "chặt" (dùng cho tờ khai/bên trái): ưu tiên Ô bằng ĐÚNG giá trị; nếu nhiều ô -> chọn ô gần NHÃN nhất.
+// Tránh giá trị ngắn (US / 2 / DAP) khớp nhầm trong "customs" / địa chỉ / dòng khác.
+function findTight(pg, hl) {
+  const vNS = deaccNS(hl.value);
+  if (!vNS) return findLoose(pg, hl);
+  const toks = new Set();
+  if (vNS.length >= 2) toks.add(vNS);
+  deacc(hl.value).split(/\s+/).forEach((w) => { if (w.length >= 4) toks.add(w); });
+  const tokList = [...toks];
+  const exact = [], loose = [];
+  for (const it of pg.items) {
+    const iNS = deaccNS(it.str);
+    if (!iNS) continue;
+    if (tokList.some((t) => iNS === t)) exact.push(it);
+    else if (tokList.some((t) => t.length >= 4 && iNS.includes(t))) loose.push(it);
+  }
+  const pool = exact.length ? exact : loose;
+  if (!pool.length) return findLoose(pg, hl);            // không thấy -> giữ hành vi cũ (không tệ hơn)
+  if (pool.length === 1 || !hl.anchor || !hl.anchor.length) return pool[0];
+  // nhiều ô khớp -> chọn ô gần nhãn nhất (ưu tiên cùng hàng & bên phải/dưới nhãn)
+  const aitem = pg.items.find((it) => { const s = deacc(it.str); return hl.anchor.some((a) => s.includes(a)); });
+  if (!aitem) return pool[0];
+  const score = (it) => {
+    const dy = Math.abs(it.top - aitem.top);
+    const sameRow = dy < (aitem.h || 10) * 1.3 ? 0 : 1;
+    const notRight = it.left >= aitem.left ? 0 : 1;
+    const below = it.top >= aitem.top ? 0 : 1;
+    return sameRow * 10000 + notRight * 3000 + below * 1500 + dy + Math.abs(it.left - aitem.left) * 0.05;
+  };
+  return pool.slice().sort((a, b) => score(a) - score(b))[0];
+}
 
 // keyframes cho highlight nhap nhay (hover nguoc)
 if (typeof document !== 'undefined' && !document.getElementById('ddc-hl-style')) {
@@ -190,20 +241,10 @@ export default function PdfPreview({ src, path, rotation = 0, highlights = [], o
       pg.overlay.innerHTML = '';
       if (!highlights.length) continue;
       for (const hl of highlights) {
-        // 1) Uu tien khop chu trong text-layer (chinh xac tren PDF co chu nhu invoice)
-        const vN = norm(hl.value);
-        let item = null;
-        if (vN.length >= 2 || (hl.candidates && hl.candidates.length)) {
-          const extra = (hl.candidates || []).flatMap((c) => [noSpace(c), ...norm(c).split(/\s+/).map(noSpace)]);
-          const cands = [noSpace(hl.value), ...vN.split(/\s+/).map(noSpace).filter((c) => c.length >= 4), ...extra];
-          const uniq = [...new Set(cands.filter((c) => c && c.length >= 2))].sort((a, b) => b.length - a.length);
-          item = pg.items.find((it) => {
-            const iN = norm(it.str);
-            if (vN.length >= 2 && iN.includes(vN)) return true;
-            const iNS = noSpace(it.str);
-            return uniq.some((c) => iNS.includes(c));
-          });
-        }
+        // 1) Uu tien khop chu trong text-layer.
+        //    - To khai (hl.tight): khop O chinh xac + mo neo theo nhan (tranh khop nham gia tri ngan).
+        //    - Bang chung (bên phai): khop long nhu cu.
+        const item = hl.tight ? findTight(pg, hl) : findLoose(pg, hl);
         if (item) { drawBox(pg, item.left, item.top, item.w, item.h, hl); continue; }
         // 2) Khong tim thay chu (vd AWB scan) -> dung toa do bbox cua AI
         if (hl.bbox && hl.bbox.bx != null && (hl.bbox.page ?? 0) === pi) {

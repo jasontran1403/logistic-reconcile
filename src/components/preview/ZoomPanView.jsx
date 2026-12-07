@@ -61,17 +61,29 @@ export default function ZoomPanView({ children, className = '', fitOnLoad = fals
     return () => el.removeEventListener('wheel', onWheel);
   }, [onWheel]);
 
+  // Pan: lang nghe pointermove/up tren WINDOW (khong dung onPointerLeave/pointer-capture)
+  // -> keo ra ngoai khung / qua overlay highlight van khong bi "tu tha" sau giay dau tien.
   const onPointerDown = (e) => {
+    if (e.button != null && e.button !== 0) return; // chi chuot trai / cham
     interacted.current = true;
     pan.current = { active: true, sx: e.clientX, sy: e.clientY, ox: t.x, oy: t.y };
     setGrabbing(true);
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* */ }
+    const move = (ev) => {
+      if (!pan.current.active) return;
+      if (ev.cancelable) ev.preventDefault();
+      setT((p) => ({ ...p, x: pan.current.ox + (ev.clientX - pan.current.sx), y: pan.current.oy + (ev.clientY - pan.current.sy) }));
+    };
+    const up = () => {
+      pan.current.active = false;
+      setGrabbing(false);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
-  const onPointerMove = (e) => {
-    if (!pan.current.active) return;
-    setT((p) => ({ ...p, x: pan.current.ox + (e.clientX - pan.current.sx), y: pan.current.oy + (e.clientY - pan.current.sy) }));
-  };
-  const endPan = () => { pan.current.active = false; setGrabbing(false); };
 
   const zoom = (f) => { interacted.current = true; setT((p) => ({ ...p, scale: clamp(p.scale * f) })); };
   const reset = () => { if (fitOnLoad) { interacted.current = false; doFit(); } else setT({ scale: 1, x: 0, y: 0 }); };
@@ -81,7 +93,7 @@ export default function ZoomPanView({ children, className = '', fitOnLoad = fals
       ref={wrapRef}
       className={`relative overflow-hidden select-none ${grabbing ? 'cursor-grabbing' : 'cursor-grab'} ${className}`}
       style={{ touchAction: 'none' }}
-      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endPan} onPointerLeave={endPan}
+      onPointerDown={onPointerDown}
     >
       <div ref={contentRef}
         style={{ transform: `translate(${t.x}px, ${t.y}px) scale(${t.scale})`, transformOrigin: '0 0', display: 'inline-block', willChange: 'transform' }}>

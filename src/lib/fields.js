@@ -21,6 +21,21 @@ export function fieldLabel(key) {
   return FIELD_LABELS[key] || key;
 }
 
+// Nhãn (đã bỏ dấu, thường) nằm NGAY TRƯỚC/CẠNH giá trị trên tờ khai.
+// Dùng làm "mỏ neo" để highlight đúng ô khi giá trị ngắn/trùng (US, 2, DAP... xuất hiện nhiều nơi).
+const DECL_ANCHORS = {
+  so_van_don: ['so van don'],
+  diem_luu_kho: ['dia diem luu kho'],
+  phuong_tien: ['phuong tien van chuyen', 'phuong tien'],
+  ngay_hang_den: ['ngay hang den'],
+  so_kien: ['so luong', 'so kien'],
+  tong_trong_luong: ['tong trong luong hang', 'tong trong luong'],
+  so_hoa_don: ['so hoa don'],
+  tong_tri_gia_hoa_don: ['tong tri gia hoa don'],
+  inco_terms: ['tong tri gia hoa don'],
+  xuat_xu: ['nuoc xuat xu', 'ma nuoc'],
+};
+
 // Xay tooltip + highlight tu ket qua reconcile
 export function buildHighlights(results) {
   return (results || [])
@@ -38,6 +53,9 @@ export function buildHighlights(results) {
       return {
         value: r.tokhaiValue, status: r.status, tooltip,
         fieldKey: r.fieldKey, lineIndex: r.lineIndex,
+        // tight: tờ khai -> khớp Ô chính xác (tránh "US" khớp nhầm trong "customs"/địa chỉ)
+        tight: true,
+        anchor: DECL_ANCHORS[r.fieldKey] || null,
         // thong tin nguon de highlight nguoc ben phai khi hover
         src: { fileName: r.sourceFileName || '', value: r.sourceValue || '', docType: r.sourceDocType || '' },
       };

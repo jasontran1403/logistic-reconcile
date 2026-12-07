@@ -146,6 +146,10 @@ export const api = {
   reconcileSourceFields: (folderId) => req(`${BASE}/reconcile/source-fields?folderId=${folderId}`),
   reconcileRunAll: () => post(`${BASE}/reconcile/run-all`),
   reconcileRedo: (folderId) => post(`${BASE}/reconcile/redo?folderId=${folderId}`),
+
+  // Master data (bang tra cuu HS/mo ta theo Part) - nap lai tu 2 file o cap flow
+  masterCount: () => req(`${BASE}/masterdata/count`),
+  masterReimport: () => post(`${BASE}/masterdata/reimport`),
 };
 
 // Upload 1 chunk (XHR de doc tien do + toc do, va huy duoc).
