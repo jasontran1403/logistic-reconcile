@@ -92,7 +92,10 @@ export default function ReconcileModal({ files, onClose }) {
   // + bo file trich xuat KHONG ra field nao (file trang / scan loi) khi da co data trich xuat.
   const evidence = useMemo(() => {
     const curRel = cur ? cur.relativePath : null;
-    const base = rawEvidence.filter((f) => f.relativePath !== curRel && !PL_RE.test(f.fileName) && !SHEET_RE.test(f.fileName));
+    let base = rawEvidence.filter((f) => f.relativePath !== curRel && !PL_RE.test(f.fileName) && !SHEET_RE.test(f.fileName));
+    // Lô có hóa đơn SCI (<số hóa đơn>_SCI.pdf) -> ẩn bản invoice scan (vd ...INV.SWA.HIZ...pdf)
+    const hasSci = base.some((f) => f.docType === 'INVOICE' && /_sci/i.test(f.fileName));
+    if (hasSci) base = base.filter((f) => !(f.docType === 'INVOICE' && !/_sci/i.test(f.fileName)));
     if (!srcFields.length) return base; // chua co data trich xuat -> hien tat ca (tru PL)
     const useful = new Set(srcFields.map((s) => s.fileName));
     return base.filter((f) => useful.has(f.fileName));
