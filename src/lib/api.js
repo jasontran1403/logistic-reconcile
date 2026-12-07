@@ -138,6 +138,8 @@ export const api = {
   },
   // Admin: thong ke THEO JOB (token in/out, model, chi phi, so lan, lan gan nhat)
   adminJobUsage: () => req(`${BASE}/admin/job-usage`),
+  // Admin: log file PHANG -> gom Batch -> JOB -> File (kem thoi luong xu ly)
+  adminFileLogs: () => req(`${BASE}/admin/file-logs`),
   // User tu xuat bao cao cua CHINH minh (chi file/JOB cua user do)
   myReport: async (from = null, to = null, errors = null) => {
     const qp = [];

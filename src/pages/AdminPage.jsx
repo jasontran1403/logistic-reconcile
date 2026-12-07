@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState } from 'react';
-import { RefreshCw, Wallet, Plus, Loader2, Download, FileText, Users, CalendarRange, ChevronRight, ChevronDown } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { RefreshCw, Wallet, Plus, Loader2, Download, FileText, Users, CalendarRange, ChevronRight, ChevronDown, Layers, Clock } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
@@ -22,26 +22,48 @@ const ERR_TYPES = [
 const fmtTok = (n) => (n ?? 0).toLocaleString('vi-VN');
 const fmtUsd = (n) => '$' + (n ?? 0).toFixed(4);
 const fmtTime = (t) => (t ? new Date(t).toLocaleString('vi-VN') : '');
+// Thời lượng xử lý: ms -> "—" / "850ms" / "12.3s"
+const fmtDur = (ms) => !ms ? '—' : (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
+const latest = (arr) => arr.reduce((m, f) => (f.time && (!m || new Date(f.time) > new Date(m)) ? f.time : m), null);
 
-// Gom file 1 JOB thành TỪNG LẦN đối chiếu (các file cùng 1 lần được ghi cách nhau vài giây).
-// files vào đã sắp xếp mới -> cũ. Trả về nhóm mới nhất ở đầu, đánh số: mới nhất = n, cũ nhất = 1.
-function groupRuns(files) {
-  if (!files || !files.length) return [];
-  const GAP = 90 * 1000; // > 90s coi là lần đối chiếu khác
-  const groups = [];
+// Gom log file (mới -> cũ) thành BATCH (chênh < 10s) -> JOB -> File.
+function buildBatches(logs) {
+  if (!logs || !logs.length) return [];
+  const GAP = 10 * 1000; // < 10s coi là cùng 1 batch
+  const raw = [];
   let cur = null, prevT = null;
-  for (const f of files) {
+  for (const f of logs) {
     const t = f.time ? new Date(f.time).getTime() : 0;
-    if (cur && prevT != null && Math.abs(prevT - t) <= GAP) cur.files.push(f);
-    else { cur = { files: [f], time: f.time }; groups.push(cur); }
+    if (cur && prevT != null && Math.abs(prevT - t) <= GAP) cur.push(f);
+    else { cur = [f]; raw.push(cur); }
     prevT = t;
   }
-  const n = groups.length;
-  return groups.map((g, i) => {
-    const inTok = g.files.reduce((s, f) => s + (f.inputTokens || 0), 0);
-    const outTok = g.files.reduce((s, f) => s + (f.outputTokens || 0), 0);
-    const cost = g.files.reduce((s, f) => s + (f.costUsd || 0), 0);
-    return { runNo: n - i, time: g.time, files: g.files, inTok, outTok, cost };
+  return raw.map((bLogs, bi) => {
+    // gom theo JOB trong batch
+    const jm = new Map();
+    for (const f of bLogs) {
+      const key = f.folderId != null ? 'F' + f.folderId : 'N' + (f.jobName || '?');
+      if (!jm.has(key)) jm.set(key, { key, jobName: f.jobName, folderId: f.folderId, userId: f.userId, files: [] });
+      jm.get(key).files.push(f);
+    }
+    const jobs = [...jm.values()].map((j) => ({
+      ...j,
+      inTok: j.files.reduce((s, f) => s + (f.inputTokens || 0), 0),
+      outTok: j.files.reduce((s, f) => s + (f.outputTokens || 0), 0),
+      cost: j.files.reduce((s, f) => s + (f.costUsd || 0), 0),
+      dur: j.files.reduce((s, f) => s + (f.durationMs || 0), 0), // tổng thời gian xử lý các file của JOB
+      time: latest(j.files),
+      models: [...new Set(j.files.map((f) => f.model).filter(Boolean))].join(', '),
+    }));
+    const bTime = latest(bLogs);
+    return {
+      key: 'b' + bi + '-' + (bTime || ''),
+      jobs, bTime, fileCount: bLogs.length,
+      bIn: bLogs.reduce((s, f) => s + (f.inputTokens || 0), 0),
+      bOut: bLogs.reduce((s, f) => s + (f.outputTokens || 0), 0),
+      bCost: bLogs.reduce((s, f) => s + (f.costUsd || 0), 0),
+      bDur: bLogs.reduce((s, f) => s + (f.durationMs || 0), 0), // tổng thời gian phản hồi của batch
+    };
   });
 }
 const dmy = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
@@ -77,16 +99,21 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false);
   const [exp, setExp] = useState(null);       // {all:bool, ids:Set} - modal xuat bao cao
   const [exporting, setExporting] = useState(false);
-  const [jobs, setJobs] = useState([]);       // thong ke theo JOB
-  const [openJob, setOpenJob] = useState(null); // index JOB dang mo rong (xem file ben trong)
+  const [fileLogs, setFileLogs] = useState([]); // log file phang -> gom Batch -> JOB -> File
+  const [collapsedBatches, setCollapsedBatches] = useState(() => new Set()); // batch thu gon (mac dinh mo)
+  const [openJobs, setOpenJobs] = useState(() => new Set());                 // JOB dang mo xem file
+  const toggleBatch = (k) => setCollapsedBatches((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  const toggleJob = (k) => setOpenJobs((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
 
   const load = () => {
     setLoading(true);
     api.adminOverview().then((o) => { setPool(o.pool); setUsers(o.users); })
       .catch((e) => toast.error(e.message)).finally(() => setLoading(false));
-    api.adminJobUsage().then(setJobs).catch(() => {});
+    api.adminFileLogs().then(setFileLogs).catch(() => {});
   };
   useEffect(load, []);
+
+  const batches = useMemo(() => buildBatches(fileLogs), [fileLogs]);
 
   const openDetail = (u) => {
     setSel(u); setDetail(null);
@@ -151,90 +178,82 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {/* QUẢN LÝ THEO JOB — nằm DƯỚI (order-3), chiếm hết chiều cao còn lại, tự cuộn bên trong. */}
+      {/* QUẢN LÝ Batch -> JOB -> File — nằm DƯỚI (order-3), chiếm hết chỗ còn lại, tự cuộn. */}
       <div className="order-3 flex-1 min-h-0 px-4 pb-4 flex flex-col">
-        <p className="shrink-0 text-xs font-medium text-text-2 mb-2">Theo JOB ({jobs.length}) — token &amp; chi phí mỗi lô (giữ cả lô/file đã xóa) · bấm 1 JOB để xem từng file</p>
+        <p className="shrink-0 text-xs font-medium text-text-2 mb-2">Theo Batch ({batches.length}) — các lô xử lý cách nhau &lt; 10s gộp 1 batch · bấm để mở Batch → JOB → File</p>
         <div className="flex-1 min-h-0 rounded-xl border border-border bg-surface overflow-hidden">
           <div className="h-full overflow-auto">
             <table className="w-full text-xs">
-              <thead className="bg-surface-2/60 text-text-2 sticky top-0">
+              <thead className="bg-surface-2/60 text-text-2 sticky top-0 z-10">
                 <tr>
                   <th className="text-left px-2 py-1.5 w-6"></th>
-                  <th className="text-left px-2 py-1.5">JOB</th>
+                  <th className="text-left px-2 py-1.5">Batch / JOB / File</th>
                   <th className="text-left px-2 py-1.5">Tài khoản</th>
                   <th className="text-left px-2 py-1.5">Model</th>
                   <th className="text-right px-2 py-1.5">Token in</th>
                   <th className="text-right px-2 py-1.5">Token out</th>
                   <th className="text-right px-2 py-1.5">Chi phí</th>
-                  <th className="text-right px-2 py-1.5">Số file đã xử lý</th>
-                  <th className="text-left px-2 py-1.5">Gần nhất</th>
+                  <th className="text-right px-2 py-1.5">Thời lượng</th>
+                  <th className="text-left px-2 py-1.5">Thời gian</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {jobs.length === 0 ? (
+                {batches.length === 0 ? (
                   <tr><td colSpan={9} className="px-2 py-4 text-center text-text-2">Chưa có dữ liệu</td></tr>
-                ) : jobs.map((j, i) => {
-                  const open = openJob === i;
+                ) : batches.map((b) => {
+                  const bOpen = !collapsedBatches.has(b.key);
                   return (
-                    <Fragment key={i}>
-                      <tr className="hover:bg-surface-2/40 cursor-pointer" onClick={() => setOpenJob(open ? null : i)}>
-                        <td className="px-2 py-1.5 text-text-2">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
-                        <td className="px-2 py-1.5 text-text">{j.jobName || `#${j.folderId ?? '?'}`}</td>
-                        <td className="px-2 py-1.5 text-text-2">{userName(j.userId)}</td>
-                        <td className="px-2 py-1.5 text-text-2">{j.models}</td>
-                        <td className="px-2 py-1.5 text-right">{fmtTok(j.inputTokens)}</td>
-                        <td className="px-2 py-1.5 text-right">{fmtTok(j.outputTokens)}</td>
-                        <td className="px-2 py-1.5 text-right text-red-500">{fmtUsd(j.costUsd)}</td>
-                        <td className="px-2 py-1.5 text-right">{j.runs}</td>
-                        <td className="px-2 py-1.5 text-text-2">{fmtTime(j.lastTime)}</td>
+                    <Fragment key={b.key}>
+                      {/* HÀNG BATCH */}
+                      <tr className="bg-surface-2/60 hover:bg-surface-2/80 cursor-pointer font-medium" onClick={() => toggleBatch(b.key)}>
+                        <td className="px-2 py-2 text-text-2">{bOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</td>
+                        <td className="px-2 py-2 text-text">
+                          <span className="inline-flex items-center gap-1.5"><Layers size={13} className="text-primary" /> Batch · {fmtTime(b.bTime)}</span>
+                          <span className="ml-2 text-text-2 font-normal">({b.jobs.length} JOB · {b.fileCount} file)</span>
+                        </td>
+                        <td className="px-2 py-2"></td>
+                        <td className="px-2 py-2"></td>
+                        <td className="px-2 py-2 text-right">{fmtTok(b.bIn)}</td>
+                        <td className="px-2 py-2 text-right">{fmtTok(b.bOut)}</td>
+                        <td className="px-2 py-2 text-right text-red-500">{fmtUsd(b.bCost)}</td>
+                        <td className="px-2 py-2 text-right text-text-2"><span className="inline-flex items-center gap-1"><Clock size={11} /> {fmtDur(b.bDur)}</span></td>
+                        <td className="px-2 py-2 text-text-2">{fmtTime(b.bTime)}</td>
                       </tr>
-                      {open && (
-                        <tr className="bg-surface-2/30">
-                          <td></td>
-                          <td colSpan={8} className="px-2 py-2">
-                            <div className="rounded-lg border border-border/60 overflow-hidden">
-                              <table className="w-full text-[11px]">
-                                <thead className="bg-surface-2/60 text-text-2">
-                                  <tr>
-                                    <th className="text-left px-2 py-1">Tên file</th>
-                                    <th className="text-left px-2 py-1">Model</th>
-                                    <th className="px-2 py-1">Loại</th>
-                                    <th className="text-right px-2 py-1">Token in</th>
-                                    <th className="text-right px-2 py-1">Token out</th>
-                                    <th className="text-right px-2 py-1">Chi phí</th>
-                                    <th className="text-left px-2 py-1">Thời gian</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-border/40">
-                                  {(!j.files || j.files.length === 0) ? (
-                                    <tr><td colSpan={7} className="px-2 py-2 text-center text-text-2">Không có file</td></tr>
-                                  ) : groupRuns(j.files).map((g) => (
-                                    <Fragment key={g.runNo}>
-                                      {/* phân cách theo LẦN đối chiếu (mới nhất ở trên) */}
-                                      <tr className="bg-surface-2/70">
-                                        <td colSpan={7} className="px-2 py-1 text-[11px] font-semibold text-text">
-                                          Lần {g.runNo} · {fmtTime(g.time)} · {g.files.length} file · <span className="text-red-500">{fmtUsd(g.cost)}</span>
-                                        </td>
-                                      </tr>
-                                      {g.files.map((f, k) => (
-                                        <tr key={k} className="hover:bg-surface-2/40">
-                                          <td className="px-2 py-1 pl-5 text-text break-all">{f.fileName || '—'}</td>
-                                          <td className="px-2 py-1 text-text-2">{f.model}</td>
-                                          <td className="px-2 py-1 text-center"><CallTypeBadge type={f.callType} /></td>
-                                          <td className="px-2 py-1 text-right">{fmtTok(f.inputTokens)}</td>
-                                          <td className="px-2 py-1 text-right">{fmtTok(f.outputTokens)}</td>
-                                          <td className="px-2 py-1 text-right text-red-500">{fmtUsd(f.costUsd)}</td>
-                                          <td className="px-2 py-1 text-text-2">{fmtTime(f.time)}</td>
-                                        </tr>
-                                      ))}
-                                    </Fragment>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
+
+                      {/* CÁC JOB TRONG BATCH */}
+                      {bOpen && b.jobs.map((j) => {
+                        const jk = b.key + '|' + j.key;
+                        const jOpen = openJobs.has(jk);
+                        return (
+                          <Fragment key={jk}>
+                            <tr className="hover:bg-surface-2/40 cursor-pointer" onClick={() => toggleJob(jk)}>
+                              <td className="px-2 py-1.5 pl-5 text-text-2">{jOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</td>
+                              <td className="px-2 py-1.5 text-text">{j.jobName || `#${j.folderId ?? '?'}`} <span className="text-text-2">· {j.files.length} file</span></td>
+                              <td className="px-2 py-1.5 text-text-2">{userName(j.userId)}</td>
+                              <td className="px-2 py-1.5 text-text-2">{j.models}</td>
+                              <td className="px-2 py-1.5 text-right">{fmtTok(j.inTok)}</td>
+                              <td className="px-2 py-1.5 text-right">{fmtTok(j.outTok)}</td>
+                              <td className="px-2 py-1.5 text-right text-red-500">{fmtUsd(j.cost)}</td>
+                              <td className="px-2 py-1.5 text-right text-text-2">{fmtDur(j.dur)}</td>
+                              <td className="px-2 py-1.5 text-text-2">{fmtTime(j.time)}</td>
+                            </tr>
+                            {/* CÁC FILE TRONG JOB */}
+                            {jOpen && j.files.map((f, k) => (
+                              <tr key={k} className="bg-surface-2/20 hover:bg-surface-2/40">
+                                <td className="px-2 py-1"></td>
+                                <td className="px-2 py-1 pl-9 text-text break-all">{f.fileName || '—'}</td>
+                                <td className="px-2 py-1 text-center"><CallTypeBadge type={f.callType} /></td>
+                                <td className="px-2 py-1 text-text-2">{f.model}</td>
+                                <td className="px-2 py-1 text-right">{fmtTok(f.inputTokens)}</td>
+                                <td className="px-2 py-1 text-right">{fmtTok(f.outputTokens)}</td>
+                                <td className="px-2 py-1 text-right text-red-500">{fmtUsd(f.costUsd)}</td>
+                                <td className="px-2 py-1 text-right text-text-2">{fmtDur(f.durationMs)}</td>
+                                <td className="px-2 py-1 text-text-2">{fmtTime(f.time)}</td>
+                              </tr>
+                            ))}
+                          </Fragment>
+                        );
+                      })}
                     </Fragment>
                   );
                 })}
