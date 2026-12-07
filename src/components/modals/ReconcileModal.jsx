@@ -157,14 +157,6 @@ export default function ReconcileModal({ files, onClose }) {
       }
     }
 
-    // Field giá trị ngắn / dễ trùng: Tổng trị giá (có cả Product Total lẫn Shipment Total),
-    // Xuất xứ ("US" lọt trong "Customer"...) -> ưu tiên TỌA ĐỘ AI, không dò chữ (tránh highlight nhầm ô).
-    const BBOX_FIRST = new Set(['tong_tri_gia_hoa_don', 'xuat_xu']);
-    if (BBOX_FIRST.has(hl.fieldKey) && bbox) {
-      setRightHL([{ status: 'MATCH', animate: true, value: '', candidates: [], bbox, tooltip: 'Vị trí lấy dữ liệu' }]);
-      return;
-    }
-
     add(hl.src?.value); add(hl.value);
     addDigits(hl.value); addDigits(hl.src?.value);
     const num = parseNum(hl.value) ?? parseNum(hl.src?.value);
@@ -175,9 +167,16 @@ export default function ReconcileModal({ files, onClose }) {
 
     const arr = [...cands];
     if (!arr.length && !bbox) { setRightHL([]); return; }
-    // PdfPreview sẽ ưu tiên khớp text (chính xác trên PDF có chữ như invoice),
+    // Tổng trị giá: trên invoice có cả "Product Total" và "Shipment Total" cùng số -> neo theo nhãn
+    // "Shipment Total" (số cuối cùng) để highlight đúng ô, không dính Product Total.
+    const extra = {};
+    if (hl.fieldKey === 'tong_tri_gia_hoa_don') {
+      extra.tight = true;
+      extra.anchor = ['shipment total', 'grand total', 'total amount', 'total value', 'total declared value'];
+    }
+    // PdfPreview ưu tiên khớp text (chính xác trên PDF có chữ như invoice),
     // nếu không có chữ (AWB scan) mới dùng bbox của AI.
-    setRightHL([{ status: 'MATCH', animate: true, value: arr[0], candidates: arr, bbox, tooltip: 'Vị trí lấy dữ liệu' }]);
+    setRightHL([{ status: 'MATCH', animate: true, value: arr[0], candidates: arr, bbox, tooltip: 'Vị trí lấy dữ liệu', ...extra }]);
   };
 
   return (

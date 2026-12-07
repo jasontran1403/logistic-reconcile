@@ -15,7 +15,12 @@ export const FIELD_LABELS = {
   'item.mo_ta': 'Mô tả hàng hóa',
   'item.so_luong': 'Số lượng (dòng)',
   'item.tri_gia': 'Trị giá hóa đơn (dòng)',
+  'item.xuat_xu': 'Xuất xứ (dòng)',
 };
+
+// Field KHÔNG highlight trên tờ khai (chỉ tính kết quả, không vẽ ô):
+// xuất xứ — theo yêu cầu không cần highlight bên tờ khai.
+const NO_DECL_HIGHLIGHT = new Set(['xuat_xu', 'item.xuat_xu']);
 
 export function fieldLabel(key) {
   return FIELD_LABELS[key] || key;
@@ -40,6 +45,7 @@ const DECL_ANCHORS = {
 export function buildHighlights(results) {
   return (results || [])
     .filter((r) => r.tokhaiValue && r.tokhaiValue.trim())
+    .filter((r) => !NO_DECL_HIGHLIGHT.has(r.fieldKey)) // không vẽ ô xuất xứ trên tờ khai
     .map((r) => {
       const label = fieldLabel(r.fieldKey);
       let tooltip;

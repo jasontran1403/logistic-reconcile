@@ -43,6 +43,12 @@ function findTight(pg, hl) {
   const toks = new Set();
   if (vNS.length >= 2) toks.add(vNS);
   deacc(hl.value).split(/\s+/).forEach((w) => { if (w.length >= 4) toks.add(w); });
+  // Thêm các biến thể giá trị (vd Tổng trị giá: "60,462.43" / "60.462,43") để khớp đúng ô
+  (hl.candidates || []).forEach((c) => {
+    const cNS = deaccNS(c);
+    if (cNS.length >= 2) toks.add(cNS);
+    deacc(c).split(/\s+/).forEach((w) => { if (w.length >= 4) toks.add(w); });
+  });
   const tokList = [...toks];
   const exact = [], loose = [];
   for (const it of pg.items) {

@@ -83,7 +83,7 @@ export default function ProcessModal({ open, onClose, flow }) {
     setReimporting(true);
     try {
       const r = await api.masterReimport();
-      toast.success(`Đã nạp lại master data: ${r?.count ?? 0} dòng`);
+      toast.success(r?.detail || `Đã nạp lại master data: ${r?.count ?? 0} dòng`);
     } catch (e) {
       toast.error(e.message || 'Nạp lại master data lỗi');
     } finally {
