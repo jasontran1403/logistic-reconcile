@@ -9,6 +9,7 @@ import { api } from '../../lib/api';
 import { toast } from '../../store/toastStore';
 import { DOC_LABELS } from '../../lib/classify';
 import { buildHighlights } from '../../lib/fields';
+import { countryCode } from '../../lib/countries';
 
 // Parse so theo VN (1.234,56) hoac quoc te (1,234.56) -> number. 107,1 = 107.1000 = 107.1
 function parseNum(s) {
@@ -166,11 +167,27 @@ export default function ReconcileModal({ files, onClose }) {
       }
     }
 
-    // Xuất xứ: giá trị ngắn ("CN" lọt trong "ECCN"/"Customer") -> CHỈ dùng toạ độ AI (ô/dòng COO), không dò chữ.
+    // Xuất xứ: ưu tiên toạ độ AI (bbox) đúng dòng; nếu thiếu bbox -> dò CHỮ mã nước (chặt) trên invoice.
     const COUNTRY = new Set(['xuat_xu', 'item.xuat_xu']);
     if (COUNTRY.has(hl.fieldKey)) {
-      if (bbox) setRightHL([{ status: 'MATCH', animate: true, value: '', candidates: [], bbox, tooltip: 'Vị trí lấy dữ liệu' }]);
-      else setRightHL([]);
+      const cc = countryCode(hl.src?.value) || countryCode(hl.value); // mã ISO2 của dòng này
+      // bbox đúng dòng (nếu AI có) -> highlight đúng ô + pan tới.
+      if (bbox) { setRightHL([{ status: 'MATCH', animate: true, value: '', candidates: [], bbox, tooltip: 'Vị trí lấy dữ liệu' }]); return; }
+      // Không có bbox: tìm bbox của 1 dòng COO cùng mã nước trên file đang mở.
+      if (cc) {
+        const coo = srcFields.find((s) => s.fileName === active.fileName
+          && (s.fieldKey === 'item.xuat_xu' || s.fieldKey === 'xuat_xu')
+          && s.bx != null && countryCode(s.value) === cc);
+        if (coo) {
+          setRightHL([{ status: 'MATCH', animate: true, value: '', candidates: [],
+            bbox: { page: coo.page || 0, bx: coo.bx, by: coo.by, bw: coo.bw, bh: coo.bh }, tooltip: 'Vị trí lấy dữ liệu' }]);
+          return;
+        }
+        // Vẫn không có toạ độ -> dò chữ mã nước (tight: khớp token đầu ô, tránh dính "USD").
+        setRightHL([{ status: 'MATCH', animate: true, tight: true, value: cc, candidates: [cc], tooltip: 'Vị trí lấy dữ liệu' }]);
+        return;
+      }
+      setRightHL([]);
       return;
     }
 
