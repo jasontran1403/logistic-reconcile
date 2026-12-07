@@ -8,9 +8,9 @@ import { api } from '../../lib/api';
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
 const STATUS_STYLE = {
-  MATCH: { bg: 'rgba(34,197,94,.25)', bd: '#22c55e' },
-  MISMATCH: { bg: 'rgba(255,153,50,.32)', bd: '#ff9932' },
-  MISSING: { bg: 'rgba(239,68,68,.22)', bd: '#ef4444' },
+  MATCH: { bg: 'rgba(34,197,94,.25)', bd: '#22c55e' },      // khop -> xanh
+  MISMATCH: { bg: 'rgba(239,68,68,.22)', bd: '#ef4444' },   // co data nhung SAI -> do
+  MISSING: { bg: 'rgba(245,158,11,.28)', bd: '#f59e0b' },   // ko lay duoc / ko co data -> vang
 };
 
 const norm = (s) => (s || '').toString().toLowerCase().replace(/\s+/g, ' ').trim();

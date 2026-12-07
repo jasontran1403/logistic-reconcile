@@ -167,26 +167,13 @@ export default function ReconcileModal({ files, onClose }) {
       }
     }
 
-    // Xuất xứ: ưu tiên toạ độ AI (bbox) đúng dòng; nếu thiếu bbox -> dò CHỮ mã nước (chặt) trên invoice.
+    // Xuất xứ: toạ độ AI cho COO HAY SAI -> ƯU TIÊN dò CHỮ mã nước trên invoice (cột COO chữ sạch;
+    // tight = khớp token đầu ô, tránh dính "USD"). Chỉ dùng bbox của AI khi không suy ra được mã nước.
     const COUNTRY = new Set(['xuat_xu', 'item.xuat_xu']);
     if (COUNTRY.has(hl.fieldKey)) {
       const cc = countryCode(hl.src?.value) || countryCode(hl.value); // mã ISO2 của dòng này
-      // bbox đúng dòng (nếu AI có) -> highlight đúng ô + pan tới.
+      if (cc) { setRightHL([{ status: 'MATCH', animate: true, tight: true, value: cc, candidates: [cc], tooltip: 'Vị trí lấy dữ liệu' }]); return; }
       if (bbox) { setRightHL([{ status: 'MATCH', animate: true, value: '', candidates: [], bbox, tooltip: 'Vị trí lấy dữ liệu' }]); return; }
-      // Không có bbox: tìm bbox của 1 dòng COO cùng mã nước trên file đang mở.
-      if (cc) {
-        const coo = srcFields.find((s) => s.fileName === active.fileName
-          && (s.fieldKey === 'item.xuat_xu' || s.fieldKey === 'xuat_xu')
-          && s.bx != null && countryCode(s.value) === cc);
-        if (coo) {
-          setRightHL([{ status: 'MATCH', animate: true, value: '', candidates: [],
-            bbox: { page: coo.page || 0, bx: coo.bx, by: coo.by, bw: coo.bw, bh: coo.bh }, tooltip: 'Vị trí lấy dữ liệu' }]);
-          return;
-        }
-        // Vẫn không có toạ độ -> dò chữ mã nước (tight: khớp token đầu ô, tránh dính "USD").
-        setRightHL([{ status: 'MATCH', animate: true, tight: true, value: cc, candidates: [cc], tooltip: 'Vị trí lấy dữ liệu' }]);
-        return;
-      }
       setRightHL([]);
       return;
     }
