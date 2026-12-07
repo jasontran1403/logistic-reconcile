@@ -59,18 +59,25 @@ function findTight(pg, hl) {
   }
   const pool = exact.length ? exact : loose;
   if (!pool.length) return findLoose(pg, hl);            // không thấy -> giữ hành vi cũ (không tệ hơn)
-  if (pool.length === 1 || !hl.anchor || !hl.anchor.length) return pool[0];
-  // nhiều ô khớp -> chọn ô gần nhãn nhất (ưu tiên cùng hàng & bên phải/dưới nhãn)
-  const aitem = pg.items.find((it) => { const s = deacc(it.str); return hl.anchor.some((a) => s.includes(a)); });
-  if (!aitem) return pool[0];
-  const score = (it) => {
-    const dy = Math.abs(it.top - aitem.top);
-    const sameRow = dy < (aitem.h || 10) * 1.3 ? 0 : 1;
-    const notRight = it.left >= aitem.left ? 0 : 1;
-    const below = it.top >= aitem.top ? 0 : 1;
-    return sameRow * 10000 + notRight * 3000 + below * 1500 + dy + Math.abs(it.left - aitem.left) * 0.05;
+  if (!hl.anchor || !hl.anchor.length) return pool[0];
+  const anchors = pg.items.filter((it) => { const s = deacc(it.str); return hl.anchor.some((a) => s.includes(a)); });
+  if (!anchors.length) return pool[0]; // không có nhãn để kiểm -> giữ ô đầu
+  const score = (it, a) => {
+    const dy = Math.abs(it.top - a.top);
+    const sameRow = dy < (a.h || 10) * 1.3 ? 0 : 1;
+    const notRight = it.left >= a.left - 4 ? 0 : 1;
+    const below = it.top >= a.top ? 0 : 1;
+    return sameRow * 10000 + notRight * 3000 + below * 1500 + dy;
   };
-  return pool.slice().sort((a, b) => score(a) - score(b))[0];
+  let best = null, bestA = null, bestS = Infinity;
+  for (const it of pool) for (const a of anchors) { const s = score(it, a); if (s < bestS) { bestS = s; best = it; bestA = a; } }
+  if (!best) return null;
+  // CHỈ chấp nhận nếu ô nằm cạnh nhãn (cùng hàng & bên phải, hoặc ngay dưới nhãn trong ~5 dòng)
+  // -> bỏ các highlight dư (ngày đăng ký, barcode, trị giá tính thuế... vì ở xa nhãn tương ứng).
+  const h = bestA.h || 10, dy = best.top - bestA.top;
+  const near = (Math.abs(dy) < h * 1.5 && best.left >= bestA.left - 4)
+            || (dy >= -2 && dy < h * 5);
+  return near ? best : null;
 }
 
 // keyframes cho highlight nhap nhay (hover nguoc)
@@ -103,6 +110,7 @@ function canvasBlank(canvas) {
 
 export default function PdfPreview({ src, path, rotation = 0, highlights = [], onHover }) {
   const hostRef = useRef(null);
+  const zpRef = useRef(null); // ZoomPanView: để tự pan tới ô data khi hover
   const pagesRef = useRef([]); // [{overlay, items:[{str,left,top,w,h}]}]
   const onHoverRef = useRef(onHover);
   onHoverRef.current = onHover;
@@ -140,7 +148,7 @@ export default function PdfPreview({ src, path, rotation = 0, highlights = [], o
                 overlay.style.cssText = 'position:absolute;inset:0;pointer-events:none';
                 wrap.appendChild(overlay);
                 host.appendChild(wrap);
-                pages.push({ overlay, items: [], width: im.naturalWidth, height: im.naturalHeight });
+                pages.push({ overlay, items: [], width: im.naturalWidth, height: im.naturalHeight, top: wrap.offsetTop, left: wrap.offsetLeft });
                 resolve(true);
               };
               im.onerror = () => resolve(false);
@@ -205,7 +213,7 @@ export default function PdfPreview({ src, path, rotation = 0, highlights = [], o
             const w = it.width * viewport.scale;
             items.push({ str: it.str, left: t[4], top: t[5] - h, w, h });
           }
-          pages.push({ overlay, items, width: viewport.width, height: viewport.height });
+          pages.push({ overlay, items, width: viewport.width, height: viewport.height, top: wrap.offsetTop, left: wrap.offsetLeft });
         }
         // pdf.js render ra TRANG het (va co trang) -> tu chuyen sang che do anh
         if (!anyContent && pdf.numPages > 0 && path) { setImageMode(true); return; }
@@ -242,6 +250,7 @@ export default function PdfPreview({ src, path, rotation = 0, highlights = [], o
       }
       pg.overlay.appendChild(box);
     };
+    let focusTarget = null; // ô cần pan tới (highlight đang 'animate' = hover từ tờ khai)
     for (let pi = 0; pi < pages.length; pi++) {
       const pg = pages[pi];
       pg.overlay.innerHTML = '';
@@ -251,13 +260,26 @@ export default function PdfPreview({ src, path, rotation = 0, highlights = [], o
         //    - To khai (hl.tight): khop O chinh xac + mo neo theo nhan (tranh khop nham gia tri ngan).
         //    - Bang chung (bên phai): khop long nhu cu.
         const item = hl.tight ? findTight(pg, hl) : findLoose(pg, hl);
-        if (item) { drawBox(pg, item.left, item.top, item.w, item.h, hl); continue; }
+        if (item) {
+          drawBox(pg, item.left, item.top, item.w, item.h, hl);
+          if (hl.animate) focusTarget = { x: pg.left + item.left, y: pg.top + item.top, w: item.w, h: item.h };
+          continue;
+        }
         // 2) Khong tim thay chu (vd AWB scan) -> dung toa do bbox cua AI
         if (hl.bbox && hl.bbox.bx != null && (hl.bbox.page ?? 0) === pi) {
-          drawBox(pg, hl.bbox.bx * pg.width, hl.bbox.by * pg.height,
-            hl.bbox.bw * pg.width, hl.bbox.bh * pg.height, hl);
+          const bl = hl.bbox.bx * pg.width, bt = hl.bbox.by * pg.height, bw = hl.bbox.bw * pg.width, bh = hl.bbox.bh * pg.height;
+          drawBox(pg, bl, bt, bw, bh, hl);
+          if (hl.animate) focusTarget = { x: pg.left + bl, y: pg.top + bt, w: bw, h: bh };
         }
       }
+    }
+    // Hover từ tờ khai -> pan mượt đưa ô data vào giữa khung; bỏ hover -> ngưng ngay.
+    const hadAnimate = highlights.some((h) => h.animate);
+    if (focusTarget) {
+      const r = focusTarget;
+      setTimeout(() => { if (zpRef.current) zpRef.current.focusRect(r); }, 60);
+    } else if (!hadAnimate && zpRef.current) {
+      zpRef.current.stop();
     }
   }, [highlights, nonce]);
 
@@ -277,7 +299,7 @@ export default function PdfPreview({ src, path, rotation = 0, highlights = [], o
           {imageMode ? 'Xem PDF' : 'Xem bằng ảnh'}
         </button>
       )}
-      <ZoomPanView className="h-full" fitOnLoad fitKey={`${src}|${rotation}|${imageMode}`}>
+      <ZoomPanView ref={zpRef} className="h-full" fitOnLoad fitKey={`${src}|${rotation}|${imageMode}`}>
         <div ref={hostRef} className="p-3" />
       </ZoomPanView>
     </div>

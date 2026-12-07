@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GitCompareArrows, FileStack, Sparkles } from 'lucide-react';
 import BigModal from '../ui/BigModal';
@@ -130,15 +130,20 @@ export default function ReconcileModal({ files, onClose }) {
 
   // hover vung data tren to khai -> highlight tren DUNG file nguon da lay data,
   // nhay sang file do va doi mau tab de biet data lay tu file nao (#12).
+  const hoverTimer = useRef(null);
   const handleHover = (hl) => {
-    if (!hl) { setRightHL([]); setHoverFile(null); return; }
+    if (hoverTimer.current) { clearTimeout(hoverTimer.current); hoverTimer.current = null; }
+    if (!hl) { setRightHL([]); setHoverFile(null); return; } // bỏ hover -> ngưng ngay (PdfPreview dừng pan)
     const srcName = hl.src?.fileName || null;
     // Khong biet nguon (thieu/chua match) -> khong highlight bay (tranh highlight nham file trang)
     if (!srcName) { setRightHL([]); setHoverFile(null); return; }
     const idx = evidence.findIndex((f) => f.fileName === srcName);
     if (idx < 0) { setRightHL([]); setHoverFile(null); return; } // nguon da bi loc (file trang/rac)
-    if (idx !== sel) setSel(idx);
-    setHoverFile(srcName);
+    // Trễ 800ms rồi mới chuyển file bằng chứng + highlight + pan (lướt nhanh qua field sẽ không giật)
+    hoverTimer.current = setTimeout(() => {
+      hoverTimer.current = null;
+      if (idx !== sel) setSel(idx);
+      setHoverFile(srcName);
     const active = evidence[idx]; // file nguon (khong phai file dang mo cu)
 
     // Gom ứng viên text (nhiều dạng giá trị) để tìm trong text-layer
@@ -176,7 +181,8 @@ export default function ReconcileModal({ files, onClose }) {
     }
     // PdfPreview ưu tiên khớp text (chính xác trên PDF có chữ như invoice),
     // nếu không có chữ (AWB scan) mới dùng bbox của AI.
-    setRightHL([{ status: 'MATCH', animate: true, value: arr[0], candidates: arr, bbox, tooltip: 'Vị trí lấy dữ liệu', ...extra }]);
+      setRightHL([{ status: 'MATCH', animate: true, value: arr[0], candidates: arr, bbox, tooltip: 'Vị trí lấy dữ liệu', ...extra }]);
+    }, 800);
   };
 
   return (

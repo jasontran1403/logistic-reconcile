@@ -1,19 +1,48 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ZoomIn, ZoomOut, Maximize2 } from 'lucide-react';
 
 /**
  * Boc noi dung DOM: cuon chuot = zoom, giu chuot keo = pan.
  * fitOnLoad: tu thu vua be ngang khi load (va khi fitKey doi).
+ * ref.focusRect({x,y,w,h}): pan muot (ease-in-out) de dua vung do vao giua khung.
+ * ref.stop(): dung animation pan ngay lap tuc.
  */
-export default function ZoomPanView({ children, className = '', fitOnLoad = false, fitKey }) {
+const ZoomPanView = forwardRef(function ZoomPanView({ children, className = '', fitOnLoad = false, fitKey }, ref) {
   const wrapRef = useRef(null);
   const contentRef = useRef(null);
   const pan = useRef({ active: false, sx: 0, sy: 0, ox: 0, oy: 0 });
   const interacted = useRef(false);
   const [t, setT] = useState({ scale: 1, x: 0, y: 0 });
+  const tRef = useRef(t); tRef.current = t;          // transform hien tai (doc trong animation)
+  const anim = useRef(0);                              // id requestAnimationFrame cua pan
   const [grabbing, setGrabbing] = useState(false);
 
   const clamp = (s) => Math.min(8, Math.max(0.1, s));
+  const stopAnim = useCallback(() => { if (anim.current) { cancelAnimationFrame(anim.current); anim.current = 0; } }, []);
+
+  // Pan muot den 1 vung (toa do trong content, chua nhan scale). Giu nguyen scale hien tai.
+  const focusRect = useCallback((rect, opts = {}) => {
+    const wrap = wrapRef.current;
+    if (!wrap || !rect) return;
+    stopAnim();
+    interacted.current = true; // khong cho ResizeObserver fit lai de len pan
+    const dur = opts.duration ?? 700;
+    const from = { ...tRef.current };
+    const s = from.scale;
+    const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+    const to = { scale: s, x: wrap.clientWidth / 2 - cx * s, y: wrap.clientHeight / 2 - cy * s };
+    const t0 = performance.now();
+    const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2); // chậm→nhanh→chậm
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur);
+      const e = ease(p);
+      setT({ scale: from.scale + (to.scale - from.scale) * e, x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e });
+      anim.current = p < 1 ? requestAnimationFrame(step) : 0;
+    };
+    anim.current = requestAnimationFrame(step);
+  }, [stopAnim]);
+
+  useImperativeHandle(ref, () => ({ focusRect, stop: stopAnim }), [focusRect, stopAnim]);
 
   const doFit = useCallback(() => {
     const wrap = wrapRef.current, content = contentRef.current;
@@ -44,6 +73,7 @@ export default function ZoomPanView({ children, className = '', fitOnLoad = fals
 
   const onWheel = useCallback((e) => {
     e.preventDefault();
+    stopAnim();
     interacted.current = true;
     const rect = wrapRef.current.getBoundingClientRect();
     const cx = e.clientX - rect.left, cy = e.clientY - rect.top;
@@ -65,6 +95,7 @@ export default function ZoomPanView({ children, className = '', fitOnLoad = fals
   // -> keo ra ngoai khung / qua overlay highlight van khong bi "tu tha" sau giay dau tien.
   const onPointerDown = (e) => {
     if (e.button != null && e.button !== 0) return; // chi chuot trai / cham
+    stopAnim();
     interacted.current = true;
     pan.current = { active: true, sx: e.clientX, sy: e.clientY, ox: t.x, oy: t.y };
     setGrabbing(true);
@@ -111,4 +142,6 @@ export default function ZoomPanView({ children, className = '', fitOnLoad = fals
       </div>
     </div>
   );
-}
+});
+
+export default ZoomPanView;

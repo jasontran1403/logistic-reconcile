@@ -19,8 +19,8 @@ export const FIELD_LABELS = {
 };
 
 // Field KHÔNG highlight trên tờ khai (chỉ tính kết quả, không vẽ ô):
-// xuất xứ — theo yêu cầu không cần highlight bên tờ khai.
-const NO_DECL_HIGHLIGHT = new Set(['xuat_xu', 'item.xuat_xu']);
+// chỉ bỏ xuất xứ CẤP HEADER (mã nước người xuất khẩu). Xuất xứ THEO DÒNG vẫn highlight.
+const NO_DECL_HIGHLIGHT = new Set(['xuat_xu']);
 
 export function fieldLabel(key) {
   return FIELD_LABELS[key] || key;
@@ -38,7 +38,12 @@ const DECL_ANCHORS = {
   so_hoa_don: ['so hoa don'],
   tong_tri_gia_hoa_don: ['tong tri gia hoa don'],
   inco_terms: ['tong tri gia hoa don'],
-  xuat_xu: ['nuoc xuat xu', 'ma nuoc'],
+  // field theo dòng hàng -> neo theo nhãn trong khối mặt hàng (để chỉ highlight đúng cạnh nhãn)
+  'item.ma_hs': ['ma so hang hoa'],
+  'item.mo_ta': ['mo ta hang hoa'],
+  'item.so_luong': ['so luong (1)', 'so luong'],
+  'item.tri_gia': ['tri gia hoa don'],
+  'item.xuat_xu': ['nuoc xuat xu'],
 };
 
 // Xay tooltip + highlight tu ket qua reconcile
