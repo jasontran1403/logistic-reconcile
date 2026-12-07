@@ -179,6 +179,14 @@ export default function ReconcileModal({ files, onClose }) {
       }
     }
 
+    // Xuất xứ: giá trị ngắn ("CN" lọt trong "ECCN"/"Customer") -> CHỈ dùng toạ độ AI (ô/dòng COO), không dò chữ.
+    const COUNTRY = new Set(['xuat_xu', 'item.xuat_xu']);
+    if (COUNTRY.has(hl.fieldKey)) {
+      if (bbox) setRightHL([{ status: 'MATCH', animate: true, value: '', candidates: [], bbox, tooltip: 'Vị trí lấy dữ liệu' }]);
+      else setRightHL([]);
+      return;
+    }
+
     add(hl.src?.value); add(hl.value);
     addDigits(hl.value); addDigits(hl.src?.value);
     const num = parseNum(hl.value) ?? parseNum(hl.src?.value);
