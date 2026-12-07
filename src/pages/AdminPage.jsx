@@ -55,11 +55,13 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false);
   const [exp, setExp] = useState(null);       // {all:bool, ids:Set} - modal xuat bao cao
   const [exporting, setExporting] = useState(false);
+  const [jobs, setJobs] = useState([]);       // thong ke theo JOB
 
   const load = () => {
     setLoading(true);
     api.adminOverview().then((o) => { setPool(o.pool); setUsers(o.users); })
       .catch((e) => toast.error(e.message)).finally(() => setLoading(false));
+    api.adminJobUsage().then(setJobs).catch(() => {});
   };
   useEffect(load, []);
 
@@ -100,6 +102,12 @@ export default function AdminPage() {
     }
   };
 
+  const userName = (id) => {
+    const u = users.find((x) => x.user.id === id);
+    return u ? (u.user.fullName || u.user.username) : (id != null ? `#${id}` : '—');
+  };
+  const fmtTime = (t) => { try { return t ? new Date(t).toLocaleString('vi-VN') : '—'; } catch { return '—'; } };
+
   return (
     <div className="min-h-screen bg-bg">
       <Navbar />
@@ -117,6 +125,45 @@ export default function AdminPage() {
           <Card label="Chi phí đã dùng" value={fmtUsd(pool?.totalCost)} cls="text-red-500" />
           <Card label="Token in" value={fmtTok(pool?.totalInputTokens)} />
           <Card label="Token out" value={fmtTok(pool?.totalOutputTokens)} />
+        </div>
+      </div>
+
+      {/* QUẢN LÝ THEO JOB — token/chi phí mỗi lô; vẫn lưu khi lô/file đã bị xóa */}
+      <div className="p-4 pb-0">
+        <p className="text-xs font-medium text-text-2 mb-2">Theo JOB ({jobs.length}) — token &amp; chi phí mỗi lô (giữ cả lô/file đã xóa)</p>
+        <div className="rounded-xl border border-border bg-surface overflow-hidden">
+          <div className="max-h-[50vh] overflow-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-surface-2/60 text-text-2 sticky top-0">
+                <tr>
+                  <th className="text-left px-2 py-1.5">JOB</th>
+                  <th className="text-left px-2 py-1.5">Tài khoản</th>
+                  <th className="text-left px-2 py-1.5">Model</th>
+                  <th className="text-right px-2 py-1.5">Token in</th>
+                  <th className="text-right px-2 py-1.5">Token out</th>
+                  <th className="text-right px-2 py-1.5">Chi phí</th>
+                  <th className="text-right px-2 py-1.5">Số lần</th>
+                  <th className="text-left px-2 py-1.5">Gần nhất</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/50">
+                {jobs.length === 0 ? (
+                  <tr><td colSpan={8} className="px-2 py-4 text-center text-text-2">Chưa có dữ liệu</td></tr>
+                ) : jobs.map((j, i) => (
+                  <tr key={i} className="hover:bg-surface-2/40">
+                    <td className="px-2 py-1.5 text-text">{j.jobName || `#${j.folderId ?? '?'}`}</td>
+                    <td className="px-2 py-1.5 text-text-2">{userName(j.userId)}</td>
+                    <td className="px-2 py-1.5 text-text-2">{j.models}</td>
+                    <td className="px-2 py-1.5 text-right">{fmtTok(j.inputTokens)}</td>
+                    <td className="px-2 py-1.5 text-right">{fmtTok(j.outputTokens)}</td>
+                    <td className="px-2 py-1.5 text-right text-red-500">{fmtUsd(j.costUsd)}</td>
+                    <td className="px-2 py-1.5 text-right">{j.runs}</td>
+                    <td className="px-2 py-1.5 text-text-2">{fmtTime(j.lastTime)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Search, GitCompareArrows, FileSpreadsheet, Inbox, AlertTriangle, RefreshCw, Loader2, Folder, Eye } from 'lucide-react';
+import { Search, GitCompareArrows, FileSpreadsheet, Inbox, AlertTriangle, RefreshCw, Loader2, Folder, Eye, Download } from 'lucide-react';
 import { api } from '../../lib/api';
 import { toast } from '../../store/toastStore';
 import Button from '../ui/Button';
@@ -41,6 +41,21 @@ export default function DeclarationTable({ flow, reloadKey }) {
   const [redoing, setRedoing] = useState(false);
   const [runningId, setRunningId] = useState(null); // lo dang doi chieu (lan dau)
   const [progress, setProgress] = useState(null); // {done,total,pct} khi dang xu ly
+  const [reporting, setReporting] = useState(false); // dang xuat bao cao cua user
+
+  // Xuat bao cao kiem soat (PDF) CHI gom file/JOB cua chinh user dang dang nhap.
+  const handleMyReport = async () => {
+    setReporting(true);
+    try {
+      const blob = await api.myReport();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `bao-cao-cua-toi-${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) { toast.error(e.message); } finally { setReporting(false); }
+  };
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(q), 300);
@@ -142,6 +157,10 @@ export default function DeclarationTable({ flow, reloadKey }) {
               focus:outline-none focus:ring-2 focus:ring-ring/40 disabled:opacity-50"
           />
         </div>
+        <Button variant="outline" size="sm" onClick={handleMyReport} disabled={reporting}
+          title="Xuất báo cáo kiểm soát (chỉ file/lô của bạn)" className="whitespace-nowrap shrink-0">
+          {reporting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />} Xuất báo cáo
+        </Button>
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">

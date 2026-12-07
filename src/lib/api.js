@@ -136,6 +136,19 @@ export const api = {
     if (!res.ok) throw new Error('Tạo báo cáo thất bại (' + res.status + ')');
     return res.blob();
   },
+  // Admin: thong ke THEO JOB (token in/out, model, chi phi, so lan, lan gan nhat)
+  adminJobUsage: () => req(`${BASE}/admin/job-usage`),
+  // User tu xuat bao cao cua CHINH minh (chi file/JOB cua user do)
+  myReport: async (from = null, to = null, errors = null) => {
+    const qp = [];
+    if (from) qp.push('from=' + from);
+    if (to) qp.push('to=' + to);
+    if (errors && errors.length) qp.push('errors=' + errors.join(','));
+    const url = `${BASE}/reports/my${qp.length ? '?' + qp.join('&') : ''}`;
+    const res = await fetch(url, { headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {} });
+    if (!res.ok) throw new Error('Tạo báo cáo thất bại (' + res.status + ')');
+    return res.blob();
+  },
 
   // ---- Doi chieu ----
   reconcile: (folderId) => req(`${BASE}/reconcile?folderId=${folderId}`),
