@@ -54,11 +54,16 @@ function findTight(pg, hl) {
   for (const it of pg.items) {
     const iNS = deaccNS(it.str);
     if (!iNS) continue;
-    if (tokList.some((t) => iNS === t)) exact.push(it);
+    // Token DAU cua o (vd "US - U.S.A." -> "us", "CR - CST RCA" -> "cr") de khop ma nuoc ngan
+    // ma van phan biet voi "USD" (token dau = "usd"), tranh highlight nham sang Don gia.
+    const firstTok = deacc(it.str).split(/[^a-z0-9]+/).filter(Boolean)[0] || '';
+    if (tokList.some((t) => iNS === t || firstTok === t)) exact.push(it);
     else if (tokList.some((t) => t.length >= 4 && iNS.includes(t))) loose.push(it);
   }
-  const pool = exact.length ? exact : loose;
-  if (!pool.length) return findLoose(pg, hl);            // không thấy -> giữ hành vi cũ (không tệ hơn)
+  let pool = exact.length ? exact : loose;
+  // Khong thay qua token -> thu khop long (chua chuoi); van se bi kiem tra "gan nhan" ben duoi.
+  if (!pool.length) { const lo = findLoose(pg, hl); pool = lo ? [lo] : []; }
+  if (!pool.length) return null;
   if (!hl.anchor || !hl.anchor.length) return pool[0];
   const anchors = pg.items.filter((it) => { const s = deacc(it.str); return hl.anchor.some((a) => s.includes(a)); });
   if (!anchors.length) return pool[0]; // không có nhãn để kiểm -> giữ ô đầu
@@ -87,6 +92,33 @@ if (typeof document !== 'undefined' && !document.getElementById('ddc-hl-style'))
   st.textContent =
     '@keyframes ddcPulse{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.55)}50%{box-shadow:0 0 0 5px rgba(34,197,94,0)}}';
   document.head.appendChild(st);
+}
+
+// Tooltip tuy bien (thay cho thuoc tinh title mac dinh cua trinh duyet - hay chap chon/phai cho).
+// Hien NGAY khi hover, nam ben PHAI con tro, tu lat sang trai neu tran mep phai.
+function getTip() {
+  let tip = document.getElementById('ddc-hl-tip');
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.id = 'ddc-hl-tip';
+    tip.style.cssText = 'position:fixed;z-index:99999;max-width:340px;padding:7px 10px;border-radius:8px;'
+      + 'background:rgba(17,24,39,.97);color:#fff;font-size:12px;line-height:1.45;white-space:pre-line;'
+      + 'box-shadow:0 6px 20px rgba(0,0,0,.35);pointer-events:none;display:none;';
+    document.body.appendChild(tip);
+  }
+  return tip;
+}
+function hideTip() { const t = document.getElementById('ddc-hl-tip'); if (t) t.style.display = 'none'; }
+function moveTip(e) {
+  const tip = getTip();
+  const r = tip.getBoundingClientRect();
+  let x = e.clientX + 16;                 // ben PHAI con tro
+  let y = e.clientY + 14;
+  if (x + r.width > window.innerWidth - 8) x = e.clientX - r.width - 16; // tran phai -> lat trai
+  if (y + r.height > window.innerHeight - 8) y = window.innerHeight - r.height - 8;
+  if (y < 8) y = 8;
+  tip.style.left = x + 'px';
+  tip.style.top = y + 'px';
 }
 
 /**
@@ -236,14 +268,20 @@ export default function PdfPreview({ src, path, rotation = 0, highlights = [], o
   useEffect(() => {
     const pages = pagesRef.current;
     if (!pages.length) return;
+    hideTip(); // ve lai highlight -> an tooltip cu (tranh ket lai khi doi trang/ket qua)
     const drawBox = (pg, left, top, w, h, hl) => {
       const st = STATUS_STYLE[hl.status] || STATUS_STYLE.MISSING;
       const box = document.createElement('div');
-      box.title = hl.tooltip || '';
       box.style.cssText = `position:absolute;left:${left - 1}px;top:${top - 1}px;` +
         `width:${w + 2}px;height:${h + 2}px;background:${st.bg};` +
         `border:1.5px solid ${st.bd};border-radius:2px;pointer-events:auto;cursor:help;` +
         (hl.animate ? 'animation:ddcPulse 1.1s ease-in-out infinite;' : '');
+      // Tooltip tuy bien: hien ngay khi hover, bam theo con tro (ben phai).
+      if (hl.tooltip) {
+        box.addEventListener('mouseenter', (e) => { const t = getTip(); t.textContent = hl.tooltip; t.style.display = 'block'; moveTip(e); });
+        box.addEventListener('mousemove', moveTip);
+        box.addEventListener('mouseleave', hideTip);
+      }
       if (onHoverRef.current) {
         box.addEventListener('mouseenter', () => onHoverRef.current && onHoverRef.current(hl));
         box.addEventListener('mouseleave', () => onHoverRef.current && onHoverRef.current(null));
